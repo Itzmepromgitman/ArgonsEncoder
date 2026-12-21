@@ -8,6 +8,7 @@ from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from bot.logger import LOGGER
 from bot.utils import progress_card
 from bot.utils.format import TimeFormatter, humanbytes
+from bot.utils.ui import btn
 
 log = LOGGER(__name__)
 
@@ -81,7 +82,7 @@ async def progress_for_pyrogram(
             await message.edit(
                 text=progress_text,
                 reply_markup=InlineKeyboardMarkup(
-                    [[InlineKeyboardButton("❌ Cancel", callback_data="cb_xfer_cancel")]]
+                    [[btn("❌ Cancel", "cb_xfer_cancel", style="danger")]]
                 ),
             )
             if current == total:

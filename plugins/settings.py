@@ -227,12 +227,12 @@ def presets_menu_card(settings):
             rows.append(
                 [
                     btn(label, f"applypreset_{key}"),
-                    btn("🗑️ Delete", f"preset_del_{key}"),
+                    btn("🗑️ Delete", f"preset_del_{key}", style="danger"),
                 ]
             )
     can_save = len(user_presets) < MAX_USER_PRESETS
     if can_save:
-        rows.append([btn("💾 Save current as preset", "preset_save")])
+        rows.append([btn("💾 Save current as preset", "preset_save", style="primary")])
     else:
         rows.append([btn(f"💾 Limit {MAX_USER_PRESETS} reached", "preset_save")])
     rows.append([back_btn("set_main")])
@@ -482,7 +482,7 @@ async def settings_callback(client, callback_query: CallbackQuery):
             text,
             InlineKeyboardMarkup(
                 [
-                    [btn("↺ Reset everything", "reset_execute")],
+                    [btn("↺ Reset everything", "reset_execute", style="danger")],
                     [back_btn("set_main")],
                 ]
             ),
@@ -573,7 +573,7 @@ async def settings_callback(client, callback_query: CallbackQuery):
         rename_label = truncate(rename, 22) if rename else "Off"
         compatibility_note = ""
         if as_video and (
-            video["codec"] in {"libvpx-vp9", "libaom-av1", "mpeg4"}
+            video["codec"] in {"libvpx-vp9", "libaom-av1", "libsvtav1", "mpeg4"}
             or video.get("remux")
             or settings["audio"]["codec"] == "ac3"
         ):
@@ -610,14 +610,14 @@ async def settings_callback(client, callback_query: CallbackQuery):
         buttons = InlineKeyboardMarkup(
             [
                 [
-                    InlineKeyboardButton("🌐 Global", callback_data="set_meta_cat_global"),
-                    InlineKeyboardButton("🎬 Video", callback_data="set_meta_cat_video"),
+                    btn("🌐 Global", "set_meta_cat_global"),
+                    btn("🎬 Video", "set_meta_cat_video"),
                 ],
                 [
-                    InlineKeyboardButton("🎵 Audio", callback_data="set_meta_cat_audio"),
-                    InlineKeyboardButton("💬 Subtitle", callback_data="set_meta_cat_subtitle"),
+                    btn("🎵 Audio", "set_meta_cat_audio"),
+                    btn("💬 Subtitle", "set_meta_cat_subtitle"),
                 ],
-                [InlineKeyboardButton("🔙 Back", callback_data="set_main")],
+                [back_btn("set_main")],
             ]
         )
         await _edit_panel(message, text, buttons)
@@ -638,7 +638,7 @@ async def settings_callback(client, callback_query: CallbackQuery):
         cmds_buttons = []
         for name, command in list(custom_cmds.items())[:10]:
             is_active = name == active
-            use_label = "🔴 Disable" if is_active else f"▶️ Use {name}"
+            use_label = "🔴 Disable" if is_active else f"▶️ Use {truncate(name, 14)}"
             use_callback = "toggle_active_custom" if is_active else f"use_custom_{name}"
             command_label = truncate(str(command), 34)
             text += (
@@ -646,11 +646,11 @@ async def settings_callback(client, callback_query: CallbackQuery):
             )
             cmds_buttons.append(
                 [
-                    btn(use_label if is_active else "▶️ Use", use_callback),
-                    btn("🗑 Delete", f"del_custom_{name}"),
+                    btn(use_label, use_callback, style="success" if not is_active else None),
+                    btn("🗑 Delete", f"del_custom_{name}", style="danger"),
                 ]
             )
-        cmds_buttons.append([btn(f"{ICONS.plus} Add override", "add_custom")])
+        cmds_buttons.append([btn(f"{ICONS.plus} Add override", "add_custom", style="primary")])
         cmds_buttons.append([back_btn("set_main")])
 
         await _edit_panel(message, text, InlineKeyboardMarkup(cmds_buttons))
@@ -694,7 +694,7 @@ async def settings_callback(client, callback_query: CallbackQuery):
             icon = "✏️" if val else "➕"
             label = f"{icon} {key}"
 
-            row.append(InlineKeyboardButton(label, callback_data=f"edit_meta_val_{category}|{key}"))
+            row.append(btn(label, f"edit_meta_val_{category}|{key}"))
             if len(row) == 2:
                 buttons.append(row)
                 row = []
@@ -704,14 +704,14 @@ async def settings_callback(client, callback_query: CallbackQuery):
         # Navigation
         nav_row = []
         if page > 0:
-            nav_row.append(InlineKeyboardButton("⬅️ Prev", callback_data=f"set_meta_cat_{category}|{page-1}"))
+            nav_row.append(btn("⬅️ Prev", f"set_meta_cat_{category}|{page-1}"))
         if page < total_pages - 1:
-            nav_row.append(InlineKeyboardButton("Next ➡️", callback_data=f"set_meta_cat_{category}|{page+1}"))
+            nav_row.append(btn("Next ➡️", f"set_meta_cat_{category}|{page+1}"))
 
         if nav_row:
             buttons.append(nav_row)
 
-        buttons.append([InlineKeyboardButton("🔙 Back", callback_data="set_meta")])
+        buttons.append([back_btn("set_meta")])
 
         await _edit_panel(message, text, InlineKeyboardMarkup(buttons))
 
@@ -1084,7 +1084,7 @@ async def add_custom_callback(client, callback_query: CallbackQuery):
     prompt_msg = await _edit_panel(
         message,
         text,
-        InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Cancel", callback_data="cancel_input")]]),
+        InlineKeyboardMarkup([[btn("🔙 Cancel", "cancel_input")]]),
     )
     await _safe_callback_answer(callback_query, "Waiting for your input…")
 
@@ -1145,12 +1145,12 @@ async def add_custom_callback(client, callback_query: CallbackQuery):
     await _edit_panel(
         prompt_msg,
         text,
-        InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Cancel", callback_data="cancel_input")]]),
+        InlineKeyboardMarkup([[btn("🔙 Cancel", "cancel_input")]]),
     )
 
     try:
         cmd_msg = await listen_once(
-            client, user_id, message.id, "custom:command", 60
+            client, user_id, prompt_msg.id, "custom:command", 60
         )
         cmd = (cmd_msg.text or "").strip()
         try:

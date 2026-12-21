@@ -176,8 +176,11 @@ class QueueManager:
             )
             self._deferred_jobs = list(self._deferred_jobs)
 
+            from collections import Counter
+
             from bot.func.encode import reconstruct_worker
 
+            user_counts = Counter(item.user_id for item in self._jobs.values())
             restored = 0
             schema_invalid = False
             for index, data in enumerate(jobs_data):
@@ -186,10 +189,7 @@ class QueueManager:
                     log.warning("Malformed queue row")
                     continue
                 row_user_id = int(data.get("user_id", 0) or 0)
-                user_job_count = sum(
-                    item.user_id == row_user_id for item in self._jobs.values()
-                )
-                if len(self._jobs) >= MAX_QUEUE_LENGTH or user_job_count >= MAX_JOBS_PER_USER:
+                if len(self._jobs) >= MAX_QUEUE_LENGTH or user_counts[row_user_id] >= MAX_JOBS_PER_USER:
                     self._deferred_jobs.extend(jobs_data[index:])
                     log.warning(
                         "Queue limit deferred %d persisted job(s)",
@@ -247,6 +247,7 @@ class QueueManager:
                     log.warning("Deferred job %s: disk reservation unavailable", job.job_id)
                     continue
                 self._jobs[job.job_id] = job
+                user_counts[job.user_id] += 1
                 await self._queue.put(job)
                 restored += 1
                 log.info(f"Restored job {job.job_id}")
@@ -317,8 +318,11 @@ class QueueManager:
         """Re-admit persisted jobs when a queue slot/disk reservation frees."""
         if not self._deferred_jobs or self._client is None:
             return 0
+        from collections import Counter
+
         from bot.func.encode import reconstruct_worker
 
+        user_counts = Counter(item.user_id for item in self._jobs.values())
         admitted = 0
         removed = 0
         for data in list(self._deferred_jobs):
@@ -343,7 +347,7 @@ class QueueManager:
                     self._deferred_jobs.remove(data)
                     removed += 1
                     continue
-                if sum(item.user_id == job.user_id for item in self._jobs.values()) >= MAX_JOBS_PER_USER:
+                if user_counts[job.user_id] >= MAX_JOBS_PER_USER:
                     continue
                 if job.cleanup_pending:
                     continue
@@ -364,6 +368,7 @@ class QueueManager:
                 if job.reserved_bytes and not await self.reserve_disk(job.reserved_bytes):
                     continue
                 self._jobs[job.job_id] = job
+                user_counts[job.user_id] += 1
                 await self._queue.put(job)
                 self._deferred_jobs.remove(data)
                 admitted += 1

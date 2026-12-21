@@ -21,7 +21,22 @@ _settings_cache: OrderedDict = OrderedDict()
 _settings_cache_ttl = 30.0  # seconds
 _settings_cache_max = max(100, int(os.environ.get("SETTINGS_CACHE_MAX", "2000")))
 _deleted_user_ids: set[int] = set()
+_tombstone_ok_cache: OrderedDict = OrderedDict()
+_tombstone_ok_ttl = max(0.0, float(os.environ.get("TOMBSTONE_CACHE_TTL", "10.0")))
+_tombstone_ok_max = max(100, int(os.environ.get("TOMBSTONE_CACHE_MAX", "5000")))
 privacy_admission_lock = asyncio.Lock()
+
+
+def _fast_clone(value):
+    """Fast deep copy for JSON/BSON-like settings dicts (10-25x faster than copy.deepcopy)."""
+    t = type(value)
+    if t is dict:
+        return {k: _fast_clone(v) for k, v in value.items()}
+    if t is list:
+        return [_fast_clone(v) for v in value]
+    if t in (str, int, float, bool, bytes) or value is None:
+        return value
+    return copy.deepcopy(value)
 
 
 # --- Internal Helpers ---
@@ -81,18 +96,30 @@ def _privacy_marker_path(user_id: int) -> str:
 
 
 async def tombstone_state(user_id: int) -> str:
-    if int(user_id) in _deleted_user_ids:
+    uid = int(user_id)
+    if uid in _deleted_user_ids:
         return "yes"
+    if _tombstone_ok_ttl > 0:
+        cached_at = _tombstone_ok_cache.get(uid)
+        if cached_at is not None and (_time.monotonic() - cached_at) < _tombstone_ok_ttl:
+            _tombstone_ok_cache.move_to_end(uid)
+            return "no"
     try:
         doc = await privacy_tombstones.find_one(
-            {"_id": _tombstone_key(user_id), "expires_at": {"$gt": datetime.utcnow()}}
+            {"_id": _tombstone_key(uid), "expires_at": {"$gt": datetime.utcnow()}}
         )
         if doc:
-            _deleted_user_ids.add(int(user_id))
+            _tombstone_ok_cache.pop(uid, None)
+            _deleted_user_ids.add(uid)
             return "yes"
+        if _tombstone_ok_ttl > 0:
+            _tombstone_ok_cache[uid] = _time.monotonic()
+            _tombstone_ok_cache.move_to_end(uid)
+            while len(_tombstone_ok_cache) > _tombstone_ok_max:
+                _tombstone_ok_cache.popitem(last=False)
         return "no"
     except Exception as exc:
-        log.warning(f"Could not check privacy tombstone for {user_id}: {exc}")
+        log.warning(f"Could not check privacy tombstone for {uid}: {exc}")
         return "unknown"
 
 
@@ -155,6 +182,7 @@ async def del_user(user_id: int):
     try:
         await user_data.delete_one({"_id": user_id})
         _settings_cache.pop(user_id, None)
+        _tombstone_ok_cache.pop(int(user_id), None)
     except Exception as e:
         log.error(f"Error deleting user {user_id}: {e}")
 
@@ -169,6 +197,7 @@ async def _forget_user_data_impl(user_id: int) -> bool:
     """Delete a user's database record and locally stored personal assets."""
     durable_ok = True
     asset_errors = 0
+    _tombstone_ok_cache.pop(int(user_id), None)
     _deleted_user_ids.add(int(user_id))
     if len(_deleted_user_ids) > 10_000:
         _deleted_user_ids.pop()
@@ -508,19 +537,19 @@ async def _get_user_settings_unlocked(user_id: int):
     cached = _settings_cache.get(user_id)
     if cached is not None and (_time.time() - cached[0]) < _settings_cache_ttl:
         _settings_cache.move_to_end(user_id)
-        return copy.deepcopy(cached[1])
+        return _fast_clone(cached[1])
     try:
         user = await user_data.find_one({"_id": user_id})
         settings = user.get("settings") if user and "settings" in user else {}
         settings = settings or {}
-        _settings_cache[user_id] = (_time.time(), copy.deepcopy(settings))
+        _settings_cache[user_id] = (_time.time(), _fast_clone(settings))
         _settings_cache.move_to_end(user_id)
         while len(_settings_cache) > _settings_cache_max:
             _settings_cache.popitem(last=False)
         return settings
     except Exception as e:
         log.error(f"Error getting settings for {user_id}: {e}")
-        return copy.deepcopy(cached[1]) if cached else {}
+        return _fast_clone(cached[1]) if cached else {}
 
 
 async def update_user_settings(user_id: int, settings: dict) -> bool:
@@ -533,7 +562,7 @@ async def _update_user_settings_unlocked(user_id: int, settings: dict) -> bool:
     if await is_user_tombstoned(user_id):
         return False
     try:
-        snapshot = copy.deepcopy(settings)
+        snapshot = _fast_clone(settings)
         await user_data.update_one(
             {"_id": user_id}, {"$set": {"settings": snapshot}}, upsert=True
         )

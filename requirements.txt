@@ -5,3 +5,5 @@ python-dotenv==1.2.3
 aiohttp==3.14.3
 psutil==7.2.2
 uvloop==0.22.1; sys_platform != "win32"
+orjson==3.10.18
+Pillow>=10.0.0

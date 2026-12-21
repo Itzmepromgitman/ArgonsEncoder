@@ -26,10 +26,13 @@ def serialize_markup(markup_obj):
             cell = {"text": button.text}
             callback_data = getattr(button, "callback_data", None)
             url = getattr(button, "url", None)
+            style = getattr(button, "style", None)
             if callback_data:
                 cell["callback_data"] = callback_data
             if url:
                 cell["url"] = url
+            if style:
+                cell["style"] = style
             cells.append(cell)
         rows.append(cells)
     return rows
@@ -91,7 +94,7 @@ def build_surface(name):
             stage=progress_card.transfer_stage("📥 Downloading..."),
         )
         return text, serialize_markup(
-            markup(btn("❌ Cancel", "cb_xfer_cancel"))
+            markup(btn("❌ Cancel", "cb_xfer_cancel", style="danger"))
         )
 
     raise KeyError(f"Unknown UI surface: {name}")

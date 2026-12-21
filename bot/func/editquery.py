@@ -8,7 +8,7 @@ from bot.config import OWNER_ID
 from bot.func.encode import active_encodings, resume_encoding_job
 from bot.func.queue_manager import queue_manager
 from bot.logger import LOGGER
-from bot.utils.ui import progress_bar
+from bot.utils.ui import btn, progress_bar
 
 log = LOGGER(__name__)
 
@@ -132,9 +132,10 @@ async def handle_encoding_callback(client: Client, callback_query: CallbackQuery
                         reply_markup=InlineKeyboardMarkup(
                             [
                                 [
-                                    InlineKeyboardButton(
+                                    btn(
                                         "❌ Cancel",
-                                        callback_data=f"enc_cancel_{job_id}",
+                                        f"enc_cancel_{job_id}",
+                                        style="danger",
                                     )
                                 ]
                             ]
@@ -204,19 +205,25 @@ async def handle_encoding_callback(client: Client, callback_query: CallbackQuery
 
 def progress_markup(process) -> InlineKeyboardMarkup:
     pause_text = "▶️ Resume" if process.is_paused else "⏸ Pause"
+    pause_style = "success" if process.is_paused else None
     return InlineKeyboardMarkup(
         [
             [
-                InlineKeyboardButton(
-                    pause_text, callback_data=f"enc_pause_{process.job_id}"
+                btn(
+                    pause_text,
+                    f"enc_pause_{process.job_id}",
+                    style=pause_style,
                 ),
-                InlineKeyboardButton(
-                    "❌ Cancel", callback_data=f"enc_cancel_{process.job_id}"
+                btn(
+                    "❌ Cancel",
+                    f"enc_cancel_{process.job_id}",
+                    style="danger",
                 ),
             ],
             [
-                InlineKeyboardButton(
-                    "📋 Queue", callback_data=f"enc_queue_{process.job_id}"
+                btn(
+                    "📋 Queue",
+                    f"enc_queue_{process.job_id}",
                 ),
             ],
         ]

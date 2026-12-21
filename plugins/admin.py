@@ -21,7 +21,7 @@ from bot.logger import LOGGER, send_logs
 from bot.utils.listener import ListenerBusy, listen_once
 from bot.utils.restart import restart_bot
 from bot.utils.shell import shell_command
-from bot.utils.ui import ICONS, close_btn, progress_bar, safe_edit
+from bot.utils.ui import ICONS, btn, close_btn, progress_bar, safe_edit
 from database import forget_user_data, full_userbase, get_variable, set_variable
 
 log = LOGGER(__name__)
@@ -197,20 +197,11 @@ async def _broadcast_command_impl(client, message):
         reply_markup=InlineKeyboardMarkup(
             [
                 [
-                    InlineKeyboardButton(
-                        "📢 Normal",
-                        callback_data=f"broadcast_normal:{broadcast_token}",
-                    ),
-                    InlineKeyboardButton(
-                        "📌 Pin in log channel",
-                        callback_data=f"broadcast_pin:{broadcast_token}",
-                    ),
+                    btn("📢 Normal", f"broadcast_normal:{broadcast_token}", style="primary"),
+                    btn("📌 Pin in log channel", f"broadcast_pin:{broadcast_token}"),
                 ],
                 [
-                    InlineKeyboardButton(
-                        "Cancel",
-                        callback_data=f"broadcast_cancel:{broadcast_token}",
-                    )
+                    btn("Cancel", f"broadcast_cancel:{broadcast_token}"),
                 ],
             ]
         ),
@@ -246,10 +237,7 @@ async def _broadcast_command_impl(client, message):
     stop_event = _broadcast_stop_event
     broadcast_markup = InlineKeyboardMarkup(
         [[
-            InlineKeyboardButton(
-                "⏹ Stop broadcast",
-                callback_data=f"broadcast_stop:{broadcast_token}",
-            ),
+            btn("⏹ Stop broadcast", f"broadcast_stop:{broadcast_token}", style="danger"),
             close_btn("Hide"),
         ]]
     )

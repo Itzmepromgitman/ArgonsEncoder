@@ -25,7 +25,9 @@ from bot.func.encode import encode, safe_download_media, sanitize_filename
 from bot.func.queue_manager import queue_manager
 from bot.func.upload_manager import upload_manager
 from bot.logger import LOGGER
+from bot.utils import progress_card
 from bot.utils.format import humanbytes
+from bot.utils.ui import ICONS, btn, markup
 
 log = LOGGER(__name__)
 
@@ -244,8 +246,62 @@ async def enhanced_document_handler(client: Client, message: Message):
         )
         log.info(f"Download path: {download_file_path}")
 
+        download_text = (
+            f"<b>{ICONS.download} Downloading…</b>\n"
+            f"{progress_card.stage_chips('Downloading')}\n"
+            f"📁 <code>{escape(fi['file_name'])}</code>\n"
+            f"<blockquote>📦 Source: <code>{humanbytes(source_size)}</code>"
+        )
+        try:
+            from bot.utils.estimate import (
+                estimate_encode_seconds,
+                estimate_output_bytes,
+                format_estimate,
+            )
+            from bot.utils.settings import normalize_settings
+            from database import get_user_settings
+
+            user_settings = normalize_settings(await get_user_settings(user_id))
+            video_cfg = user_settings["video"]
+            audio_cfg = user_settings["audio"]
+            res_list = video_cfg["resolution"]
+            primary_res = res_list[0] if res_list else "1080p"
+            codec_name = video_cfg["codec"]
+            preset_name = video_cfg["preset"]
+            crf_val = video_cfg["crf"]
+            if video_cfg.get("remux"):
+                download_text += "\n⚡ Mode: <code>remux (stream copy)</code>"
+            else:
+                download_text += (
+                    f"\n⚙️ <code>{escape(codec_name)}</code> · "
+                    f"CRF <code>{escape(str(crf_val))}</code> · "
+                    f"{escape(preset_name)} · {escape(', '.join(res_list))}"
+                )
+                if duration > 0:
+                    audio_kbps = 0 if str(audio_cfg.get("track", "all")).lower() == "none" else int(
+                        str(audio_cfg.get("bitrate", "128k")).rstrip("k") or 128
+                    )
+                    size_range = estimate_output_bytes(
+                        duration,
+                        primary_res,
+                        codec_name,
+                        crf_val,
+                        audio_kbps=audio_kbps,
+                        source_bytes=source_size,
+                    )
+                    secs_range = estimate_encode_seconds(
+                        duration, primary_res, codec_name, preset_name
+                    )
+                    est_line = format_estimate(size_range, secs_range)
+                    if est_line:
+                        download_text += f"\n{est_line}"
+        except Exception as exc:
+            log.debug(f"Intake estimate skipped: {exc}")
+        download_text += "</blockquote>\n<i>Fetching your file — progress updates below.</i>"
+
         download_msg = await message.reply_text(
-            "📥 <b>Downloading…</b>\n<i>Fetching your file — progress updates below.</i>"
+            download_text,
+            reply_markup=markup(btn("❌ Cancel", "cb_xfer_cancel", style="danger")),
         )
         downloaded_path = await safe_download_media(
             client, message, str(download_file_path), download_msg

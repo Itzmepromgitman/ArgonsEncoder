@@ -47,6 +47,27 @@ def _uptime_text() -> str:
     return format_time((int(time.time() - BOT_START_TIME) * 1000))
 
 
+def _existing_back_callback(message) -> Optional[str]:
+    markup = getattr(message, "reply_markup", None)
+    rows = getattr(markup, "inline_keyboard", None) or []
+    for row in rows:
+        for button in row:
+            cb = getattr(button, "callback_data", None)
+            if cb and (cb == "cb_start" or cb.startswith("enc_back_")):
+                return cb
+    return None
+
+
+def _has_callback(message, target: str) -> bool:
+    markup = getattr(message, "reply_markup", None)
+    rows = getattr(markup, "inline_keyboard", None) or []
+    return any(
+        getattr(button, "callback_data", None) == target
+        for row in rows
+        for button in row
+    )
+
+
 def _queue_keyboard(
     jobs,
     refresh_cb: str = "queue_view",
@@ -58,7 +79,7 @@ def _queue_keyboard(
     if jobs:
         row = []
         for i, job in enumerate(jobs[:20], 1):
-            row.append(btn(f"{i} 🚫", f"qcancel_{job.job_id}"))
+            row.append(btn(f"{i} 🚫", f"qcancel_{job.job_id}", style="danger"))
             if len(row) == 3:
                 buttons.append(row)
                 row = []
@@ -66,7 +87,7 @@ def _queue_keyboard(
             buttons.append(row)
         buttons.append([refresh_btn(refresh_cb)])
     if upload_cancel:
-        buttons.append([btn("⏹ Cancel deliveries", "queue_cancel_uploads")])
+        buttons.append([btn("⏹ Cancel deliveries", "queue_cancel_uploads", style="danger")])
     if back_cb:
         buttons.append([btn(f"{ICONS.back} Back", back_cb)])
     buttons.append([close_btn()])
@@ -158,6 +179,7 @@ async def queue_view_refresh(client: Client, callback_query: CallbackQuery):
         await callback_query.answer("This panel belongs to another chat.", show_alert=True)
         return
     user_id = callback_query.from_user.id
+    back_cb = _existing_back_callback(callback_query.message)
     jobs, text = _user_queue_view(user_id)
     try:
         await safe_edit(
@@ -165,6 +187,7 @@ async def queue_view_refresh(client: Client, callback_query: CallbackQuery):
             text,
             _queue_keyboard(
                 jobs,
+                back_cb=back_cb,
                 upload_cancel=bool(upload_manager.get_user_jobs(user_id)),
             ),
         )
@@ -189,6 +212,7 @@ async def queue_cancel_single(client: Client, callback_query: CallbackQuery):
         await callback_query.answer("❌ That's not your job.", show_alert=True)
         return
 
+    back_cb = _existing_back_callback(callback_query.message)
     ok = await _cancel_single_job(job_id)
     await callback_query.answer("🚫 Cancelled" if ok else "⚠️ Could not cancel")
 
@@ -199,6 +223,7 @@ async def queue_cancel_single(client: Client, callback_query: CallbackQuery):
         text,
         _queue_keyboard(
             jobs,
+            back_cb=back_cb,
             upload_cancel=bool(upload_manager.get_user_jobs(user_id)),
         ),
     )
@@ -220,7 +245,7 @@ def _status_card(user_id: int = OWNER_ID, home_button: bool = False):
     running = [j for j in jobs if j.status in ("running", "yielded")]
     pending = len(jobs) - len(running)
 
-    cpu = psutil.cpu_percent(interval=0.1)
+    cpu = psutil.cpu_percent(interval=None)
     ram = psutil.virtual_memory().percent
     try:
         disk_usage = psutil.disk_usage(DOWNLOAD_DIR)
@@ -267,7 +292,8 @@ async def status_refresh(client: Client, callback_query: CallbackQuery):
     if not _owns_callback_message(callback_query):
         await callback_query.answer("This panel belongs to another chat.", show_alert=True)
         return
-    text, buttons = _status_card(callback_query.from_user.id)
+    keep_home = _has_callback(callback_query.message, "cb_start")
+    text, buttons = _status_card(callback_query.from_user.id, home_button=keep_home)
     try:
         await safe_edit(callback_query.message, text, buttons)
     except Exception:
@@ -289,7 +315,7 @@ def _jobs_dashboard(jobs, page: int = 0):
             f"{i}️⃣ {icon} <code>{escape(truncate(job.file_name, 24))}</code> · "
             f"👤 <code>{job.user_id}</code> · ID <code>{job.job_id}</code>"
         )
-        row.append(btn(f"{i} ❌", f"qj_{job.job_id}"))
+        row.append(btn(f"{i} ❌", f"qj_{job.job_id}", style="danger"))
         if len(row) == 3:
             buttons.append(row)
             row = []
@@ -457,12 +483,8 @@ async def clear_command(client: Client, message: Message):
         buttons = InlineKeyboardMarkup(
             [
                 [
-                    InlineKeyboardButton(
-                        f"👤 My jobs ({count_mine})", callback_data="queue_clear_mine"
-                    ),
-                    InlineKeyboardButton(
-                        f"🌐 All jobs ({count_all})", callback_data="queue_confirm_all"
-                    ),
+                    btn(f"👤 My jobs ({count_mine})", "queue_clear_mine", style="danger"),
+                    btn(f"🌐 All jobs ({count_all})", "queue_confirm_all", style="danger"),
                 ],
                 [close_btn("Cancel")],
             ]
@@ -479,10 +501,8 @@ async def clear_command(client: Client, message: Message):
                 reply_markup=InlineKeyboardMarkup(
                     [
                         [
-                            InlineKeyboardButton(
-                                "✅ Yes, clear", callback_data="queue_clear_mine"
-                            ),
-                            InlineKeyboardButton("❌ No", callback_data="cb_close"),
+                            btn("✅ Yes, clear", "queue_clear_mine", style="danger"),
+                            btn("❌ No", "cb_close"),
                         ]
                     ]
                 ),
@@ -503,10 +523,8 @@ async def cancel_all_command(client: Client, message: Message):
         reply_markup=InlineKeyboardMarkup(
             [
                 [
-                    InlineKeyboardButton(
-                        "✅ Yes, cancel all", callback_data="queue_confirm_all"
-                    ),
-                    InlineKeyboardButton("❌ No", callback_data="cb_close"),
+                    btn("✅ Yes, cancel all", "queue_confirm_all", style="danger"),
+                    btn("❌ No", "cb_close"),
                 ]
             ]
         ),
