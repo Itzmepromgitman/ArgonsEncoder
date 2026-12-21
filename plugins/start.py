@@ -4,7 +4,7 @@ import time
 from html import escape
 
 from pyrogram import Client, filters
-from pyrogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+from pyrogram.types import CallbackQuery, InlineKeyboardMarkup
 
 from bot.config import BOT_NAME, BOT_VERSION, LOG_DELIVERIES
 from bot.decorator import is_banned, task

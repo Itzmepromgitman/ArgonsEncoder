@@ -2,7 +2,7 @@
 from html import escape
 
 from pyrogram import Client
-from pyrogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+from pyrogram.types import CallbackQuery, InlineKeyboardMarkup
 
 from bot.config import OWNER_ID
 from bot.func.encode import active_encodings, resume_encoding_job

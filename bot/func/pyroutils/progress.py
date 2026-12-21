@@ -3,7 +3,7 @@ import asyncio
 import time
 
 from pyrogram.errors import FloodWait
-from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from pyrogram.types import InlineKeyboardMarkup
 
 from bot.logger import LOGGER
 from bot.utils import progress_card
