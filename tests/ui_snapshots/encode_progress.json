@@ -9,8 +9,7 @@
       },
       {
         "text": "❌ Cancel",
-        "callback_data": "enc_cancel_abc123",
-        "style": "danger"
+        "callback_data": "enc_cancel_abc123"
       }
     ],
     [

@@ -5,8 +5,7 @@
     [
       {
         "text": "🎬 Video",
-        "callback_data": "set_video",
-        "style": "primary"
+        "callback_data": "set_video"
       },
       {
         "text": "🎵 Audio",
@@ -16,8 +15,7 @@
     [
       {
         "text": "🎛️ Presets",
-        "callback_data": "set_presets",
-        "style": "success"
+        "callback_data": "set_presets"
       },
       {
         "text": "🎚 Quality",
@@ -53,8 +51,7 @@
     [
       {
         "text": "↺ Reset",
-        "callback_data": "reset_confirm",
-        "style": "danger"
+        "callback_data": "reset_confirm"
       },
       {
         "text": "❌ Close",

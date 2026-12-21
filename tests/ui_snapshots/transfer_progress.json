@@ -5,8 +5,7 @@
     [
       {
         "text": "❌ Cancel",
-        "callback_data": "cb_xfer_cancel",
-        "style": "danger"
+        "callback_data": "cb_xfer_cancel"
       }
     ]
   ]

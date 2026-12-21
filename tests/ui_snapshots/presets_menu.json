@@ -33,15 +33,13 @@
       },
       {
         "text": "🗑 Delete",
-        "callback_data": "preset_del_u_my_clip",
-        "style": "danger"
+        "callback_data": "preset_del_u_my_clip"
       }
     ],
     [
       {
         "text": "💾 Save current as preset",
-        "callback_data": "preset_save",
-        "style": "primary"
+        "callback_data": "preset_save"
       }
     ],
     [
