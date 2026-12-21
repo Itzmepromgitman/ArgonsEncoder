@@ -11,11 +11,22 @@ Design rules (apply everywhere):
 """
 from __future__ import annotations
 
+import inspect
 from html import escape
 from typing import Iterable, List, Optional, Sequence, Union
 
 from pyrogram.errors import MessageNotModified
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+VALID_BUTTON_STYLES = frozenset({"primary", "success", "danger"})
+
+try:
+    _BTN_PARAMS = inspect.signature(InlineKeyboardButton.__init__).parameters
+    SUPPORTS_BUTTON_STYLE = "style" in _BTN_PARAMS
+    SUPPORTS_BUTTON_ICON_EMOJI = "icon_custom_emoji_id" in _BTN_PARAMS
+except (TypeError, ValueError):
+    SUPPORTS_BUTTON_STYLE = False
+    SUPPORTS_BUTTON_ICON_EMOJI = False
 
 __all__ = [
     "btn",
@@ -34,6 +45,10 @@ __all__ = [
     "truncate",
     "progress_bar",
     "state_label",
+    "relative_time_html",
+    "VALID_BUTTON_STYLES",
+    "SUPPORTS_BUTTON_STYLE",
+    "SUPPORTS_BUTTON_ICON_EMOJI",
     "ICONS",
     "STANDARD_ACTIONS",
 ]
@@ -95,11 +110,38 @@ ICONS = _IconMap({
 })
 
 
-def btn(text: str, callback_data: Optional[str] = None, url: Optional[str] = None) -> InlineKeyboardButton:
-    """Single button constructor used across the bot."""
+def btn(
+    text: str,
+    callback_data: Optional[str] = None,
+    url: Optional[str] = None,
+    *,
+    style: Optional[str] = None,
+    icon_custom_emoji_id: Optional[str] = None,
+) -> InlineKeyboardButton:
+    """Single button constructor used across the bot.
+
+    Supports Telegram Bot API 9.4 ``style`` (``primary`` / ``success`` /
+    ``danger``) and ``icon_custom_emoji_id`` when the installed Telegram library
+    exposes them; silently omits them on older MTProto bindings so upgrades are
+    seamless and zero-risk.
+    """
+    if callback_data is None and not url:
+        raise ValueError(f"btn({text!r}) requires callback_data or url")
+    if style is not None and style not in VALID_BUTTON_STYLES:
+        raise ValueError(
+            f"Unsupported button style {style!r}; expected one of {sorted(VALID_BUTTON_STYLES)}"
+        )
+
+    kwargs = {}
     if callback_data is not None:
-        return InlineKeyboardButton(text, callback_data=callback_data)
-    return InlineKeyboardButton(text, url=url or "https://t.me/")
+        kwargs["callback_data"] = callback_data
+    else:
+        kwargs["url"] = url
+    if style is not None and SUPPORTS_BUTTON_STYLE:
+        kwargs["style"] = style
+    if icon_custom_emoji_id is not None and SUPPORTS_BUTTON_ICON_EMOJI:
+        kwargs["icon_custom_emoji_id"] = str(icon_custom_emoji_id)
+    return InlineKeyboardButton(text, **kwargs)
 
 
 def markup(*rows: Union[InlineKeyboardButton, Sequence[InlineKeyboardButton]]) -> InlineKeyboardMarkup:
@@ -113,16 +155,40 @@ def markup(*rows: Union[InlineKeyboardButton, Sequence[InlineKeyboardButton]]) -
     return InlineKeyboardMarkup(normalized)
 
 
-def back_btn(callback_data: str = "cb_start", label: Optional[str] = None) -> InlineKeyboardButton:
-    return btn(label or f"{ICONS['back']} Back", callback_data=callback_data)
+def back_btn(
+    callback_data: str = "cb_start",
+    label: Optional[str] = None,
+    *,
+    style: Optional[str] = None,
+) -> InlineKeyboardButton:
+    return btn(label or f"{ICONS['back']} Back", callback_data=callback_data, style=style)
 
 
-def close_btn(label: Optional[str] = None) -> InlineKeyboardButton:
-    return btn(label or f"{ICONS['close']} Close", callback_data="cb_close")
+def close_btn(
+    label: Optional[str] = None,
+    *,
+    style: Optional[str] = None,
+) -> InlineKeyboardButton:
+    return btn(label or f"{ICONS['close']} Close", callback_data="cb_close", style=style)
 
 
-def refresh_btn(callback_data: str) -> InlineKeyboardButton:
-    return btn(f"{ICONS['refresh']} Refresh", callback_data=callback_data)
+def refresh_btn(
+    callback_data: str,
+    *,
+    style: Optional[str] = None,
+) -> InlineKeyboardButton:
+    return btn(f"{ICONS['refresh']} Refresh", callback_data=callback_data, style=style)
+
+
+def relative_time_html(unix_ts: float, fallback_text: str = "", fmt: str = "r") -> str:
+    """Build a Telegram Bot API 9.5 ``date_time`` HTML tag (``<tg-time>``).
+
+    Use only on surfaces processed by a Bot API 9.5+ HTML parser; otherwise
+    supply ``fallback_text`` so callers can gracefully render plain text.
+    """
+    ts = int(round(float(unix_ts)))
+    label = escape(fallback_text or str(ts))
+    return f'<tg-time unix="{ts}" format="{escape(fmt)}">{label}</tg-time>'
 
 
 def section(title: str, body: str, quote: bool = True) -> str:

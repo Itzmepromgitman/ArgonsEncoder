@@ -7,10 +7,28 @@ import re
 import shlex
 import time
 import uuid
+from collections import Counter
 from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+try:
+    import orjson as _orjson
+
+    def _json_dumps_bytes(obj: Any) -> bytes:
+        return _orjson.dumps(obj)
+
+    def _json_loads(raw: bytes | str) -> Any:
+        return _orjson.loads(raw)
+except ImportError:
+    _orjson = None
+
+    def _json_dumps_bytes(obj: Any) -> bytes:
+        return json.dumps(obj, separators=(",", ":")).encode("utf-8")
+
+    def _json_loads(raw: bytes | str) -> Any:
+        return json.loads(raw)
 
 import psutil
 from pyrogram import Client
@@ -41,6 +59,7 @@ from bot.func.pyroutils.progress import (
     TimeFormatter,
     clear_cancel,
     humanbytes,
+    is_cancelled,
     progress_for_pyrogram,
 )
 from bot.func.queue_manager import queue_manager
@@ -53,7 +72,7 @@ from bot.utils.estimate import (
     format_estimate,
 )
 from bot.utils.settings import normalize_settings
-from bot.utils.ui import ICONS
+from bot.utils.ui import ICONS, btn
 from database import get_user_settings, inc_stats
 
 log = LOGGER(__name__)
@@ -138,23 +157,21 @@ def register_pending_upload_recovery(job) -> bool:
             )
         except OSError:
             output_sizes.append(0)
-    user_retry_count = sum(
-        int(context.get("user_id", 0) or 0) == int(job.user_id)
-        for context in {**UPLOAD_INFLIGHT, **UPLOAD_RETRY, **UPLOAD_MANIFEST_ONLY}.values()
-    )
+    all_contexts = {**UPLOAD_INFLIGHT, **UPLOAD_RETRY, **UPLOAD_MANIFEST_ONLY}
+    uid_int = int(job.user_id)
+    user_retry_count = 0
+    recovery_size = 0
+    recovery_reserved = 0
+    for context in all_contexts.values():
+        if int(context.get("user_id", 0) or 0) == uid_int:
+            user_retry_count += 1
+        recovery_size += _context_output_size(context)
+        recovery_reserved += int(context.get("reserved_bytes", 0) or 0)
     pending_reserved = int(job.kwargs.get("reserved_bytes", 0) or 0)
     pending_size = _context_output_size(job.kwargs)
-    recovery_size = sum(
-        _context_output_size(context)
-        for context in {**UPLOAD_INFLIGHT, **UPLOAD_RETRY, **UPLOAD_MANIFEST_ONLY}.values()
-    )
     if recovery_size + pending_size > MAX_RECOVERY_DISK_BYTES:
         log.error("Cannot persist pending upload: physical recovery budget exhausted")
         return False
-    recovery_reserved = sum(
-        int(context.get("reserved_bytes", 0) or 0)
-        for context in {**UPLOAD_INFLIGHT, **UPLOAD_RETRY, **UPLOAD_MANIFEST_ONLY}.values()
-    )
     if recovery_reserved + pending_reserved > MAX_RECOVERY_DISK_BYTES:
         log.error("Cannot persist pending upload: recovery disk budget exhausted")
         return False
@@ -229,8 +246,9 @@ def _persist_upload_retries(preferred_key: str | None = None) -> bool:
                 }
             )
         temporary = f"{UPLOAD_STATE_FILE}.tmp"
-        with open(temporary, "w", encoding="utf-8") as handle:
-            json.dump({"version": 1, "entries": entries}, handle, indent=2)
+        payload_bytes = _json_dumps_bytes({"version": 1, "entries": entries})
+        with open(temporary, "wb") as handle:
+            handle.write(payload_bytes)
         os.replace(temporary, UPLOAD_STATE_FILE)
         UPLOAD_RECOVERY_HEALTHY = True
         try:
@@ -364,12 +382,46 @@ async def restore_upload_retries(client: Client) -> int:
     if not os.path.isfile(UPLOAD_STATE_FILE):
         return 0
     try:
-        with open(UPLOAD_STATE_FILE, encoding="utf-8") as handle:
-            payload = json.load(handle)
+        with open(UPLOAD_STATE_FILE, "rb") as handle:
+            payload = _json_loads(handle.read())
         entries = payload.get("entries", [])
     except Exception as exc:
         log.error(f"Could not read upload retry state: {exc}")
         raise RuntimeError("upload recovery manifest is unreadable") from exc
+
+    all_recovery = {**UPLOAD_MANIFEST_ONLY, **UPLOAD_INFLIGHT, **UPLOAD_RETRY}
+    user_retry_counts: Counter = Counter()
+    key_owner: Dict[str, int] = {}
+    key_reserved: Dict[str, int] = {}
+    key_sizes: Dict[str, int] = {}
+    total_recovery_reserved = 0
+    total_recovery_size = 0
+
+    def _drop_key(k: str) -> None:
+        nonlocal total_recovery_reserved, total_recovery_size
+        old_uid = key_owner.pop(k, None)
+        if old_uid is not None:
+            user_retry_counts[old_uid] = max(0, user_retry_counts[old_uid] - 1)
+        total_recovery_reserved = max(0, total_recovery_reserved - key_reserved.pop(k, 0))
+        total_recovery_size = max(0, total_recovery_size - key_sizes.pop(k, 0))
+
+    def _record_key(k: str, uid: int, res: int, sz: int) -> None:
+        nonlocal total_recovery_reserved, total_recovery_size
+        _drop_key(k)
+        key_owner[k] = uid
+        key_reserved[k] = res
+        key_sizes[k] = sz
+        user_retry_counts[uid] += 1
+        total_recovery_reserved += res
+        total_recovery_size += sz
+
+    for _k, _ctx in all_recovery.items():
+        _record_key(
+            _k,
+            int(_ctx.get("user_id", 0) or 0),
+            int(_ctx.get("reserved_bytes", 0) or 0),
+            _context_output_size(_ctx),
+        )
 
     restored = 0
     for entry in entries:
@@ -398,6 +450,12 @@ async def restore_upload_retries(client: Client) -> int:
                 retained = dict(entry)
                 retained["reserved_bytes"] = 0
                 UPLOAD_MANIFEST_ONLY[key] = retained
+                _record_key(
+                    key,
+                    int(retained.get("user_id", 0) or 0),
+                    0,
+                    _context_output_size(retained),
+                )
                 log.error("Expired recovery file could not be removed: %s", key)
             continue
         outputs = [
@@ -427,12 +485,14 @@ async def restore_upload_retries(client: Client) -> int:
                             deletion_ok = False
                 if deletion_ok:
                     UPLOAD_MANIFEST_ONLY.pop(key, None)
+                    _drop_key(key)
                 else:
                     log.error("Could not remove tombstoned manifest-only files: %s", key)
                 continue
             if manifest_state == "unknown":
                 continue
             UPLOAD_MANIFEST_ONLY.pop(key, None)
+            _drop_key(key)
         try:
             entry_user_id = int(entry.get("user_id", 0) or 0)
         except (TypeError, ValueError):
@@ -457,13 +517,16 @@ async def restore_upload_retries(client: Client) -> int:
                 if reserved_existing:
                     await queue_manager.release_disk(reserved_existing)
                 UPLOAD_RETRY.pop(key, None)
+                _drop_key(key)
             if deletion_ok:
                 UPLOAD_MANIFEST_ONLY.pop(key, None)
+                _drop_key(key)
             else:
                 if not existing:
                     retained = dict(entry)
                     retained["reserved_bytes"] = 0
                     UPLOAD_MANIFEST_ONLY[key] = retained
+                    _record_key(key, entry_user_id, 0, _context_output_size(retained))
                 log.error("Could not remove tombstoned recovery files for %s", key)
             continue
         if tombstone_status == "unknown":
@@ -475,11 +538,9 @@ async def restore_upload_retries(client: Client) -> int:
 
                     await queue_manager.release_disk(reserved_existing)
                 UPLOAD_RETRY.pop(key, None)
-            current_size = sum(
-                _context_output_size(context)
-                for context in {**UPLOAD_INFLIGHT, **UPLOAD_RETRY, **UPLOAD_MANIFEST_ONLY}.values()
-            )
-            if current_size + _context_output_size(entry) > MAX_RECOVERY_DISK_BYTES:
+                _drop_key(key)
+            entry_size = _context_output_size(entry)
+            if total_recovery_size + entry_size > MAX_RECOVERY_DISK_BYTES:
                 deletion_ok = True
                 for item in outputs:
                     path = item.get("file_path")
@@ -494,43 +555,29 @@ async def restore_upload_retries(client: Client) -> int:
                     manifest_entry = dict(entry)
                     manifest_entry["reserved_bytes"] = 0
                     UPLOAD_MANIFEST_ONLY[key] = manifest_entry
+                    _record_key(key, entry_user_id, 0, entry_size)
                     log.error("Recovery file deletion failed for %s; retained manifest-only", key)
                 continue
             manifest_entry = dict(entry)
             manifest_entry["reserved_bytes"] = 0
             UPLOAD_MANIFEST_ONLY[key] = manifest_entry
+            _record_key(key, entry_user_id, 0, entry_size)
             log.warning("Retained recovery entry %s while tombstone lookup is unavailable", key)
             continue
-        existing_user_retries = sum(
-            int(context.get("user_id", 0) or 0) == entry_user_id
-            for context in {**UPLOAD_INFLIGHT, **UPLOAD_RETRY, **UPLOAD_MANIFEST_ONLY}.values()
-        )
+        existing_user_retries = user_retry_counts[entry_user_id]
         try:
             entry_reserved = int(entry.get("reserved_bytes", 0) or 0)
         except (TypeError, ValueError):
             continue
-        current_recovery_reserved = sum(
-            int(context.get("reserved_bytes", 0) or 0)
-            for context in {**UPLOAD_INFLIGHT, **UPLOAD_RETRY, **UPLOAD_MANIFEST_ONLY}.values()
-        )
-        if key in UPLOAD_RETRY:
-            current_recovery_reserved -= int(
-                UPLOAD_RETRY[key].get("reserved_bytes", 0) or 0
-            )
-        if key in UPLOAD_INFLIGHT:
-            current_recovery_reserved -= int(
-                UPLOAD_INFLIGHT[key].get("reserved_bytes", 0) or 0
-            )
+        current_recovery_reserved = total_recovery_reserved
+        if key in UPLOAD_RETRY or key in UPLOAD_INFLIGHT:
+            current_recovery_reserved -= key_reserved.get(key, 0)
         current_recovery_reserved = max(0, current_recovery_reserved)
         entry_size = _context_output_size(entry)
-        recovery_size = sum(
-            _context_output_size(context)
-            for context in {**UPLOAD_INFLIGHT, **UPLOAD_RETRY, **UPLOAD_MANIFEST_ONLY}.values()
-        )
-        if key in UPLOAD_RETRY:
-            recovery_size -= _context_output_size(UPLOAD_RETRY[key])
-        if key in UPLOAD_INFLIGHT:
-            recovery_size -= _context_output_size(UPLOAD_INFLIGHT[key])
+        recovery_size = total_recovery_size
+        if key in UPLOAD_RETRY or key in UPLOAD_INFLIGHT:
+            recovery_size -= key_sizes.get(key, 0)
+        recovery_size = max(0, recovery_size)
         if recovery_size + entry_size > MAX_RECOVERY_DISK_BYTES:
             existing_overcap = UPLOAD_RETRY.get(key)
             deletion_ok = True
@@ -549,16 +596,19 @@ async def restore_upload_retries(client: Client) -> int:
 
                         await queue_manager.release_disk(reserved_existing)
                     UPLOAD_RETRY.pop(key, None)
+                    _drop_key(key)
                 log.error("Removed recovery output %s at physical disk budget", key)
             else:
                 if existing_overcap:
                     manifest_entry = dict(existing_overcap)
                     manifest_entry["reserved_bytes"] = 0
                     UPLOAD_MANIFEST_ONLY[key] = manifest_entry
+                    _record_key(key, int(existing_overcap.get("user_id", 0) or 0), 0, entry_size)
                 else:
                     manifest_entry = dict(entry)
                     manifest_entry["reserved_bytes"] = 0
                     UPLOAD_MANIFEST_ONLY[key] = manifest_entry
+                    _record_key(key, entry_user_id, 0, entry_size)
                 log.error("Recovery file deletion failed for %s; retained manifest-only", key)
             continue
         if key not in UPLOAD_RETRY and (
@@ -568,6 +618,7 @@ async def restore_upload_retries(client: Client) -> int:
             manifest_entry = dict(entry)
             manifest_entry["reserved_bytes"] = 0
             UPLOAD_MANIFEST_ONLY[key] = manifest_entry
+            _record_key(key, entry_user_id, 0, entry_size)
             log.warning(
                 "Retained recovery entry %s without notification at a recovery budget cap",
                 key,
@@ -657,6 +708,7 @@ async def restore_upload_retries(client: Client) -> int:
                     context["_reservation_acquired"] = True
             except Exception as exc:
                 log.warning("Could not restore upload reservation %s: %s", key, exc)
+        _record_key(key, recovered_user_id, int(context.get("reserved_bytes", 0) or 0), entry_size)
         try:
             await client.send_message(
                 context["user_id"],
@@ -934,10 +986,11 @@ class FFmpegProcess:
 
     def parse_progress(self, line: str):
         try:
-            parts = line.split("=")
-            if len(parts) != 2:
+            key, sep, value = line.partition("=")
+            if not sep:
                 return
-            key, value = parts[0].strip(), parts[1].strip()
+            key = key.strip()
+            value = value.strip()
 
             if key == "frame":
                 self.stats.frame = int(value)
@@ -949,23 +1002,27 @@ class FFmpegProcess:
                 self.stats.speed = value
             elif key == "out_time_us":
                 us = int(value)
-                current_seconds = us / 1000000
                 if self.total_duration > 0:
                     self.stats.percent = min(
-                        100.0, (current_seconds / self.total_duration) * 100
+                        100.0, (us / 1_000_000.0 / self.total_duration) * 100.0
                     )
-
-                elapsed = time.time() - self.start_time
-                if self.stats.percent > 0:
-                    total_estimated = elapsed / (self.stats.percent / 100)
-                    eta_seconds = total_estimated - elapsed
-                    self.stats.eta = TimeFormatter(eta_seconds * 1000)
-
-                self.stats.elapsed = TimeFormatter(elapsed * 1000)
+                self._last_progress_ts = time.time()
         except Exception:
             pass
 
+    def sync_time_stats(self) -> None:
+        if not self.start_time:
+            return
+        elapsed = max(0.0, getattr(self, "_last_progress_ts", time.time()) - self.start_time)
+        if self.stats.percent > 0:
+            total_estimated = elapsed / (self.stats.percent / 100.0)
+            eta_seconds = total_estimated - elapsed
+            self.stats.eta = TimeFormatter(eta_seconds * 1000)
+        self.stats.elapsed = TimeFormatter(elapsed * 1000)
+
     def get_progress_ui(self) -> str:
+        if getattr(self, "start_time", 0):
+            FFmpegProcess.sync_time_stats(self)
         current_size = 0
         try:
             current_size = os.path.getsize(self.output_file)
@@ -1059,8 +1116,8 @@ async def probe_file(path: str) -> Dict[str, Any]:
         )
 
     try:
-        data = json.loads(out.decode())
-    except json.JSONDecodeError as e:
+        data = _json_loads(out)
+    except Exception as e:
         raise RuntimeError(f"ffprobe returned invalid JSON: {e}")
 
     info: Dict[str, Any] = {"duration": 0.0, "height": 0, "audio_codec": None}
@@ -1120,29 +1177,9 @@ async def _monitor_process(process: FFmpegProcess) -> str:
             last_update = now
             try:
                 if not process.is_viewing_queue:
-                    pause_text = "▶️ Resume" if process.is_paused else "⏸ Pause"
-                    buttons = InlineKeyboardMarkup(
-                        [
-                            [
-                                InlineKeyboardButton(
-                                    pause_text,
-                                    callback_data=f"enc_pause_{process.job_id}",
-                                ),
-                                InlineKeyboardButton(
-                                    "❌ Cancel",
-                                    callback_data=f"enc_cancel_{process.job_id}",
-                                ),
-                            ],
-                            [
-                                InlineKeyboardButton(
-                                    "📋 Queue",
-                                    callback_data=f"enc_queue_{process.job_id}",
-                                ),
-                            ],
-                        ]
-                    )
                     await process.message.edit(
-                        process.get_progress_ui(), reply_markup=buttons
+                        process.get_progress_ui(),
+                        reply_markup=progress_buttons(process),
                     )
             except FloodWait as e:
                 log.warning(f"FloodWait {e.value}s on UI update, backing off")
@@ -1165,19 +1202,25 @@ async def _monitor_process(process: FFmpegProcess) -> str:
 
 def progress_buttons(process: FFmpegProcess) -> InlineKeyboardMarkup:
     pause_text = "▶️ Resume" if process.is_paused else "⏸ Pause"
+    pause_style = "success" if process.is_paused else None
     return InlineKeyboardMarkup(
         [
             [
-                InlineKeyboardButton(
-                    pause_text, callback_data=f"enc_pause_{process.job_id}"
+                btn(
+                    pause_text,
+                    f"enc_pause_{process.job_id}",
+                    style=pause_style,
                 ),
-                InlineKeyboardButton(
-                    "❌ Cancel", callback_data=f"enc_cancel_{process.job_id}"
+                btn(
+                    "❌ Cancel",
+                    f"enc_cancel_{process.job_id}",
+                    style="danger",
                 ),
             ],
             [
-                InlineKeyboardButton(
-                    "📋 Queue", callback_data=f"enc_queue_{process.job_id}"
+                btn(
+                    "📋 Queue",
+                    f"enc_queue_{process.job_id}",
                 ),
             ],
         ]
@@ -1211,13 +1254,15 @@ async def _handle_job_completion(
                 reply_markup=InlineKeyboardMarkup(
                     [
                         [
-                            InlineKeyboardButton(
+                            btn(
                                 "▶️ Resume",
-                                callback_data=f"enc_pause_{process.job_id}",
+                                f"enc_pause_{process.job_id}",
+                                style="success",
                             ),
-                            InlineKeyboardButton(
+                            btn(
                                 "❌ Cancel",
-                                callback_data=f"enc_cancel_{process.job_id}",
+                                f"enc_cancel_{process.job_id}",
+                                style="danger",
                             ),
                         ]
                     ]
@@ -1299,6 +1344,7 @@ async def _handle_job_completion(
                 active_encodings.pop(process.job_id, None)
                 return "FAILED"
 
+            process.sync_time_stats()
             reservation = queue_manager.get_job(process.job_id)
             reserved_bytes = int(getattr(reservation, "reserved_bytes", 0) or 0)
 
@@ -1805,6 +1851,9 @@ async def safe_download_media(
     try:
         await download_manager.acquire()
         acquired = True
+        if is_cancelled(progress_msg):
+            log.info("Download cancelled by user while waiting for slot")
+            return None
         clear_cancel(progress_msg)
         downloaded_path = await client.download_media(
             message,
@@ -2054,23 +2103,33 @@ def reconstruct_worker(job, client: Client):
     return worker
 
 
-async def generate_auto_thumbnail(output_file: str, user_id: int) -> Optional[str]:
+async def generate_auto_thumbnail(
+    output_file: str, user_id: int, duration: float = 0.0
+) -> Optional[str]:
     """Grabs a frame from the encoded video for use as an upload thumbnail."""
     thumb_path = None
     try:
-        probe = await probe_file(output_file)
-        at = max(1.0, probe["duration"] * 0.35)
+        dur = float(duration) if duration and duration > 0 else (await probe_file(output_file))["duration"]
+        at = max(1.0, dur * 0.35)
         os.makedirs(THUMB_DIR, exist_ok=True)
         thumb_path = os.path.join(
             THUMB_DIR, f"auto_{user_id}_{uuid.uuid4().hex[:8]}.jpg"
         )
         proc = await asyncio.create_subprocess_exec(
             FFMPEG_BIN,
+            "-hide_banner",
+            "-loglevel",
+            "error",
             "-y",
             "-ss",
             str(at),
             "-i",
             output_file,
+            "-an",
+            "-sn",
+            "-dn",
+            "-threads",
+            "1",
             "-frames:v",
             "1",
             "-vf",
@@ -2160,17 +2219,11 @@ def _completion_buttons(bot_username: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
             [
-                InlineKeyboardButton(
-                    "⚙️ Settings", callback_data="cb_open_settings"
-                ),
-                InlineKeyboardButton(
-                    "📋 Queue", url=f"https://t.me/{bot_username}?start=queue"
-                ),
+                btn("⚙️ Settings", "cb_open_settings", style="primary"),
+                btn("📋 Queue", url=f"https://t.me/{bot_username}?start=queue"),
             ],
             [
-                InlineKeyboardButton(
-                    "✨ Features", callback_data="cb_features"
-                ),
+                btn("✨ Features", "cb_features"),
             ],
         ]
     )

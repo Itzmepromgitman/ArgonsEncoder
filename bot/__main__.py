@@ -37,7 +37,8 @@ async def _validate_media_toolchain():
         (FFMPEG_BIN, ("-h", "full"), ("fps_mode",)),
         (FFPROBE_BIN, "-version", ()),
     )
-    for executable, flag, required in checks:
+
+    async def _run_check(executable, flag, required):
         flag_args = (flag,) if isinstance(flag, str) else tuple(flag)
         process = await asyncio.create_subprocess_exec(
             executable, "-hide_banner", *flag_args,
@@ -51,11 +52,15 @@ async def _validate_media_toolchain():
             await process.wait()
             raise RuntimeError(f"{executable} {flag} timed out")
         if process.returncode != 0:
-            raise RuntimeError(f"{executable} {flag} failed: {stderr.decode(errors='replace')[-300:]}")
+            raise RuntimeError(
+                f"{executable} {flag} failed: {stderr.decode(errors='replace')[-300:]}"
+            )
         text = stdout.decode(errors="replace")
         missing = [name for name in required if name not in text]
         if missing:
             raise RuntimeError(f"FFmpeg is missing required capabilities: {', '.join(missing)}")
+
+    await asyncio.gather(*(_run_check(exe, flg, req) for exe, flg, req in checks))
 
 
 async def _retry_cleanup_loop():

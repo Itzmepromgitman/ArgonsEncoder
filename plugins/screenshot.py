@@ -228,69 +228,70 @@ async def screenshot_command(client: Client, message, query=False):
         requested_times = [
             duration * ratio for ratio in (0.0, 0.2, 0.4, 0.6, 0.8)
         ]
-        frame_pattern = str(
-            downloads_dir / f"ss_{uuid.uuid4().hex[:8]}_frame_%02d.jpg"
+        run_id = uuid.uuid4().hex[:8]
+        frame_times = requested_times
+
+        async def _extract_frame(index: int, timestamp: float) -> tuple[float, str] | None:
+            out_path = str(downloads_dir / f"ss_{run_id}_frame_{index:02d}.jpg")
+            cmd = [
+                FFMPEG_BIN,
+                "-nostats",
+                "-loglevel",
+                "error",
+                "-y",
+            ]
+            if timestamp > 0:
+                cmd.extend(["-ss", f"{timestamp:.3f}"])
+            cmd.extend([
+                "-i",
+                downloaded_path,
+                "-an",
+                "-sn",
+                "-dn",
+                "-threads",
+                "1",
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale='min(1280,iw)':-2",
+                "-q:v",
+                "4",
+                out_path,
+            ])
+            await _run_exec(*cmd)
+            return (timestamp, out_path) if os.path.isfile(out_path) else None
+
+        results = await asyncio.gather(
+            *(_extract_frame(i, t) for i, t in enumerate(requested_times)),
+            return_exceptions=True,
         )
-        fps = await _probe_frame_rate(downloaded_path)
-        if fps:
-            max_frame = max(0, int(duration * fps) - 1)
-            frame_indices = sorted(
-                {
-                    max(0, min(int(round(timestamp * fps)), max_frame))
-                    for timestamp in requested_times
-                }
-            )
-            frame_times = [index / fps for index in frame_indices]
-            terms = "+".join(f"eq(n\\,{index})" for index in frame_indices)
-            video_filter = f"select='{terms}',scale='min(1280,iw)':-2"
-        else:
-            # Metadata-free VFR fallback: resample the decoded stream to five
-            # evenly spaced output frames instead of relying on overlapping
-            # timestamp windows that can duplicate or miss samples.
-            frame_times = [duration * index / 5 for index in range(5)]
-            video_filter = f"fps={5 / max(duration, 0.001):.12f},scale='min(1280,iw)':-2"
-        await _run_exec(
-            FFMPEG_BIN,
-            "-nostats",
-            "-loglevel",
-            "error",
-            "-y",
-            "-i",
-            downloaded_path,
-            "-vf",
-            video_filter,
-            "-fps_mode",
-            "vfr",
-            "-q:v",
-            "4",
-            "-frames:v",
-            str(len(frame_times)),
-            frame_pattern,
-        )
-        frame_paths = sorted(glob.glob(frame_pattern))
-        if not frame_paths:
+        frame_pairs = [
+            item for item in results
+            if isinstance(item, tuple) and len(item) == 2 and item[1]
+        ]
+        frame_paths = [path for _, path in frame_pairs]
+        if not frame_pairs:
+            for item in results:
+                if isinstance(item, Exception):
+                    raise item
             raise RuntimeError("FFmpeg produced no frames")
 
         await status_msg.edit(
-            f"📤 <b>Sending {len(frame_paths)} screenshots…</b>\n"
+            f"📤 <b>Sending {len(frame_pairs)} screenshots…</b>\n"
             "<i>High-quality JPEG previews are grouped in the album.</i>"
         )
         media = [
             InputMediaPhoto(
                 path,
-                caption=(
-                    f"⏱ <code>{frame_times[index]:.1f}s</code>"
-                    if index < len(frame_times)
-                    else "⏱ <code>sampled frame</code>"
-                ),
+                caption=f"⏱ <code>{ts:.1f}s</code>",
             )
-            for index, path in enumerate(frame_paths)
+            for ts, path in frame_pairs
         ]
         media[0].caption = (
             "📸 <b>Video screenshots</b>\n"
             f"📁 <code>{escape(file_name)}</code>\n"
             f"⏱ Duration: <code>{duration:.1f}s</code>\n"
-            f"<i>{len(frame_paths)} frames sampled across the timeline</i>"
+            f"<i>{len(frame_pairs)} frames sampled across the timeline</i>"
         )
         if len(media) == 1:
             await message.reply_photo(
@@ -311,9 +312,14 @@ async def screenshot_command(client: Client, message, query=False):
         except Exception:
             pass
     finally:
-        if not frame_paths and "frame_pattern" in locals():
-            frame_paths = glob.glob(frame_pattern)
-        cleanup_paths = ([downloaded_path] if downloaded_path else []) + frame_paths
+        discovered_paths = (
+            glob.glob(str(downloads_dir / f"ss_{run_id}_frame_*.jpg"))
+            if "run_id" in locals()
+            else []
+        )
+        cleanup_paths = set(frame_paths) | set(discovered_paths)
+        if downloaded_path:
+            cleanup_paths.add(downloaded_path)
         for path in cleanup_paths:
             try:
                 if path and os.path.isfile(path):

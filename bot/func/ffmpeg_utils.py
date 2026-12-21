@@ -16,7 +16,7 @@ from bot.logger import LOGGER
 
 log = LOGGER(__name__)
 
-VALID_CODECS = {"libx264", "libx265", "libvpx-vp9", "libaom-av1", "mpeg4"}
+VALID_CODECS = {"libx264", "libx265", "libvpx-vp9", "libaom-av1", "libsvtav1", "mpeg4"}
 VALID_PRESETS = [
     "ultrafast", "superfast", "veryfast", "faster", "fast",
     "medium", "slow", "slower", "veryslow",
@@ -360,6 +360,13 @@ def _video_codec_args(codec: str, crf: str, preset: str) -> List[str]:
         args.extend(["-crf", str(crf), "-b:v", "0"])
     elif codec == "libaom-av1":
         args.extend(["-crf", str(crf), "-cpu-used", "4"])
+    elif codec == "libsvtav1":
+        svt_preset_map = {
+            "ultrafast": "12", "superfast": "10", "veryfast": "8",
+            "faster": "7", "fast": "6", "medium": "5",
+            "slow": "4", "slower": "3", "veryslow": "2",
+        }
+        args.extend(["-crf", str(crf), "-preset", svt_preset_map.get(preset, "6")])
     elif codec == "mpeg4":
         # mpeg4 has no CRF; map to qscale and drop preset
         try:
@@ -429,11 +436,29 @@ def generate_ffmpeg_cmd(
 
     commands = []
 
+    hwaccel = os.environ.get("FFMPEG_HWACCEL", "").strip().lower()
+    if hwaccel and hwaccel not in {"none", "off", "0"}:
+        hwaccel_args = ["-hwaccel", hwaccel]
+    else:
+        hwaccel_args = []
+
     for res in resolutions:
         res_heights = {"1080p": 1080, "720p": 720, "480p": 480, "360p": 360}
         target_h = res_heights.get(res)
 
-        cmd = [FFMPEG_BIN, "-i", input_file]
+        cmd = [FFMPEG_BIN]
+        use_input_to = bool(
+            remux and trim_start > 0 and trim_end > trim_start and sample_seconds <= 0
+        )
+        # Input-side seeking jumps straight to the nearest keyframe instead of
+        # decoding and discarding every frame from 00:00:00 to trim_start.
+        if trim_start > 0:
+            cmd.extend(["-ss", str(trim_start)])
+        if use_input_to:
+            cmd.extend(["-to", str(trim_end)])
+        if hwaccel_args:
+            cmd.extend(hwaccel_args)
+        cmd.extend(["-i", input_file])
 
         if remux:
             # Fast container-fix mode: stream copy everything.
@@ -483,9 +508,15 @@ def generate_ffmpeg_cmd(
 
             if video_filters:
                 if any("movie=" in f for f in video_filters):
-                    cmd.extend(["-filter_complex", ",".join(video_filters)])
+                    cmd.extend([
+                        "-filter_complex_threads", str(FFMPEG_THREADS),
+                        "-filter_complex", ",".join(video_filters),
+                    ])
                 else:
-                    cmd.extend(["-vf", ",".join(video_filters)])
+                    cmd.extend([
+                        "-filter_threads", str(FFMPEG_THREADS),
+                        "-vf", ",".join(video_filters),
+                    ])
 
             cmd.extend(_video_codec_args(codec, crf, preset))
 
@@ -519,7 +550,7 @@ def generate_ffmpeg_cmd(
                     cmd.extend(["-metadata:s:s", f"{key}={value}"])
 
         # Trim + sample: compute a single effective duration limit.
-        # Output-side -ss keeps timestamps accurate; -t is relative to the seek.
+        # Input-side -ss (before -i) jumps to the keyframe instantly; -t is relative to the seek.
         duration_limit = None
         if trim_end > trim_start > 0:
             duration_limit = trim_end - trim_start
@@ -530,12 +561,11 @@ def generate_ffmpeg_cmd(
                 else min(duration_limit, sample_seconds)
             )
 
-        if trim_start > 0:
-            cmd.extend(["-ss", str(trim_start)])
-        if duration_limit is not None:
-            cmd.extend(["-t", str(duration_limit)])
-        elif trim_end > 0:
-            cmd.extend(["-to", str(trim_end)])
+        if not use_input_to:
+            if duration_limit is not None:
+                cmd.extend(["-t", str(duration_limit)])
+            elif trim_end > 0:
+                cmd.extend(["-to", str(trim_end)])
 
         cmd.extend(["-threads", str(FFMPEG_THREADS)])
 

@@ -78,6 +78,9 @@ _CODEC_BPP = {
     "libvpx-vp9": 0.44,
     "vp9": 0.44,
     "libaom-av1": 0.44,
+    "libsvtav1": 0.44,
+    "svt-av1": 0.44,
+    "svtav1": 0.44,
     "av1": 0.44,
 }
 
@@ -93,6 +96,9 @@ _CODEC_TIME = {
     "libvpx-vp9": 6.0,
     "vp9": 6.0,
     "libaom-av1": 12.0,
+    "libsvtav1": 1.5,
+    "svt-av1": 1.5,
+    "svtav1": 1.5,
     "av1": 12.0,
 }
 

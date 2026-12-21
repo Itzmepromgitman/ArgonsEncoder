@@ -121,3 +121,12 @@ def test_format_estimate_normal_is_single_line_with_approx():
     assert text
     assert "\n" not in text
     assert "≈" in text
+
+
+def test_libsvtav1_faster_than_libaom_and_smaller_than_x264():
+    aom_time = estimate_encode_seconds(120.0, "1080p", "libaom-av1", "medium")
+    svt_time = estimate_encode_seconds(120.0, "1080p", "libsvtav1", "medium")
+    x264_size = estimate_output_bytes(120.0, "1080p", "libx264", 23)
+    svt_size = estimate_output_bytes(120.0, "1080p", "libsvtav1", 23)
+    assert svt_time[1] < aom_time[1]
+    assert svt_size[1] < x264_size[1]

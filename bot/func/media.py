@@ -46,6 +46,60 @@ async def prepare_telegram_thumbnail(
     )
 
     try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        Image = None
+        ImageOps = None
+
+    def _prepare_with_pillow() -> Optional[str]:
+        if Image is None:
+            return None
+        with Image.open(source) as img:
+            orientation = img.getexif().get(274, 1)
+            if (
+                orientation in (None, 1)
+                and img.format == "JPEG"
+                and img.width == TELEGRAM_THUMB_SIZE
+                and img.height == TELEGRAM_THUMB_SIZE
+                and os.path.getsize(source) < max_bytes
+            ):
+                img.load()
+                import shutil
+                shutil.copyfile(source, output)
+                return output
+            img = ImageOps.exif_transpose(img)
+            img = img.convert("RGB")
+            img.thumbnail((TELEGRAM_THUMB_SIZE, TELEGRAM_THUMB_SIZE), Image.Resampling.LANCZOS)
+            canvas = Image.new("RGB", (TELEGRAM_THUMB_SIZE, TELEGRAM_THUMB_SIZE), (0, 0, 0))
+            canvas.paste(
+                img,
+                ((TELEGRAM_THUMB_SIZE - img.width) // 2, (TELEGRAM_THUMB_SIZE - img.height) // 2),
+            )
+            for q in (85, 72, 58, 42, 28, 18):
+                canvas.save(temporary, format="JPEG", quality=q, optimize=True)
+                if os.path.getsize(temporary) < max_bytes:
+                    os.replace(temporary, output)
+                    return output
+                try:
+                    os.remove(temporary)
+                except OSError:
+                    pass
+        return None
+
+    if Image is not None:
+        try:
+            pil_result = await asyncio.to_thread(_prepare_with_pillow)
+            if pil_result:
+                return pil_result
+        except Exception as exc:
+            log.debug("Pillow thumbnail fast-path skipped: %s", exc)
+            try:
+                if os.path.exists(temporary):
+                    os.remove(temporary)
+            except OSError:
+                pass
+
+    try:
         for quality in (4, 7, 11, 16, 23, 31):
             command = [
                 FFMPEG_BIN,

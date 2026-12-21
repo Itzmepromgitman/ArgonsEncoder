@@ -46,6 +46,9 @@ def _audit_surface(name):
             url = cell.get("url")
             location = f"row {row_index} button {label!r}"
 
+            style = cell.get("style")
+            if style is not None and style not in {"primary", "success", "danger"}:
+                problems.append(f"{location} has invalid style {style!r}")
             if not data and not url:
                 problems.append(f"{location} is not actionable")
             if data is not None:

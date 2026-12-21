@@ -4,7 +4,7 @@ import time
 from html import escape
 
 from pyrogram import Client, filters
-from pyrogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+from pyrogram.types import CallbackQuery, InlineKeyboardMarkup
 
 from bot.config import BOT_NAME, BOT_VERSION, LOG_DELIVERIES
 from bot.decorator import is_banned, task
@@ -31,7 +31,8 @@ START_TEXT = f"""{ICONS.encode} <b>{BOT_NAME}</b>
 Send or forward a supported video. Your saved profile is applied automatically,
 then the result is returned to this chat.
 
-<blockquote>⚡ H.264 · HEVC · VP9 · AV1 · remux
+<blockquote>⚡ H.264 · HEVC · VP9 · SVT-AV1 · remux
+🎛 Saved presets &amp; built-in deep links
 📋 Persistent queue with pause, resume, and cancel
 💧 Watermarks · thumbnails · trim · metadata</blockquote>
 
@@ -95,11 +96,11 @@ then collect the finished file.</blockquote>
 FEATURES_TEXT = f"""{ICONS.features} <b>{BOT_NAME} — Features</b>
 
 <blockquote expandable><b>🎥 Encoding</b>
-• Codecs: libx264, libx265, VP9, AV1, mpeg4
+• Codecs: libx264, libx265, VP9, AV1 (libaom &amp; SVT-AV1), mpeg4
 • Never upscales — small sources keep their size
 • Audio codec / bitrate / track select or strip
 • Subtitles: copy or drop
-• Sample encodes, trim window, remux mode
+• Sample encodes, trim window (fast keyframe seek), remux mode
 • Output rename patterns · video or document delivery
 • Auto thumbnails from real frames
 
@@ -110,9 +111,9 @@ FEATURES_TEXT = f"""{ICONS.features} <b>{BOT_NAME} — Features</b>
 • Failed deliveries survive restart with a 24-hour retry window
 
 <b>🎨 UX</b>
-• One-tap Fast / Balanced / Compact profiles
+• One-tap Fast / Balanced / Compact profiles + built-in deep links (<code>?start=preset_…</code>) and saved presets
 • Compact progress cards (bar, size, ETA, speed, FPS)
-• Estimated output size &amp; encode time shown before the encode finishes
+• Estimated output size &amp; encode time right from download start
 • Friendly errors with a Details button
 • One-tap /forget privacy control
 • Unified queue view, live /status, real /stats
@@ -126,7 +127,10 @@ FEATURES_TEXT = f"""{ICONS.features} <b>{BOT_NAME} — Features</b>
 def _main_menu_buttons() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [btn(f"{ICONS.queue} Queue", "cb_queue_hint"), btn(f"{ICONS.settings} Settings", "cb_open_settings")],
+            [
+                btn(f"{ICONS.queue} Queue", "cb_queue_hint"),
+                btn(f"{ICONS.settings} Settings", "cb_open_settings", style="primary"),
+            ],
             [btn(f"{ICONS.tutorial} Quick guide", "cb_tutorial"), btn(f"{ICONS.status} Status", "cb_status")],
             [btn(f"{ICONS.help} Help", "cb_help"), btn(f"{ICONS.stats} Stats", "cb_stats")],
             [btn("⚡ Fast", "cb_profile_fast"), btn("⚖️ Balanced", "cb_profile_balanced"), btn("💾 Compact", "cb_profile_compact")],
@@ -280,7 +284,7 @@ async def forget_command(client, message):
         reply_markup=InlineKeyboardMarkup(
             [
                 [
-                    InlineKeyboardButton("🗑 Delete my data", callback_data="cb_forget_confirm"),
+                    btn("🗑 Delete my data", "cb_forget_confirm", style="danger"),
                     close_btn("Cancel"),
                 ]
             ]
@@ -461,6 +465,7 @@ async def handle_callbacks(client, callback_query: CallbackQuery):
 
             keyboard = _queue_keyboard(
                 jobs,
+                back_cb="cb_start",
                 upload_cancel=bool(
                     upload_manager.get_user_jobs(callback_query.from_user.id)
                 ),
