@@ -231,7 +231,7 @@ async def screenshot_command(client: Client, message, query=False):
         run_id = uuid.uuid4().hex[:8]
         frame_times = requested_times
 
-        async def _extract_frame(index: int, timestamp: float) -> str | None:
+        async def _extract_frame(index: int, timestamp: float) -> tuple[float, str] | None:
             out_path = str(downloads_dir / f"ss_{run_id}_frame_{index:02d}.jpg")
             cmd = [
                 FFMPEG_BIN,
@@ -259,7 +259,7 @@ async def screenshot_command(client: Client, message, query=False):
                 out_path,
             ])
             await _run_exec(*cmd)
-            return (t, out_path) if os.path.isfile(out_path) else None
+            return (timestamp, out_path) if os.path.isfile(out_path) else None
 
         results = await asyncio.gather(
             *(_extract_frame(i, t) for i, t in enumerate(requested_times)),
