@@ -27,17 +27,14 @@ BOT_START_TIME = time.time()
 START_IMG = "https://i.ibb.co/RGJnsfC6/monkey-d-luffy-red-3840x2160-24473.png"
 
 START_TEXT = f"""{ICONS.encode} <b>{BOT_NAME}</b>
+<i>Fast video encoding right in Telegram.</i>
 
-Send or forward a supported video. Your saved profile is applied automatically,
-then the result is returned to this chat.
-
-<blockquote>⚡ H.264 · HEVC · VP9 · SVT-AV1 · remux
-🎛 Saved presets &amp; built-in deep links
-📋 Persistent queue with pause, resume, and cancel
+<blockquote>⚡ H.264 · HEVC · VP9 · SVT-AV1 · Remux
+🎛 One-tap profiles &amp; saved presets
+📋 Persistent queue with pause, resume &amp; cancel
 💧 Watermarks · thumbnails · trim · metadata</blockquote>
 
-{ICONS.settings} Change the profile with <code>/settings</code>
-{ICONS.queue} Track work with <code>/queue</code>
+<b>Send or forward any video to start.</b>
 """
 
 HELP_TEXT = f"""{ICONS.help} <b>How to use {BOT_NAME}</b>

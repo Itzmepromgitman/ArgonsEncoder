@@ -1,11 +1,12 @@
 {
   "surface": "settings_menu",
-  "text": "⚙️ <b>Encoding settings</b>\n\n<blockquote>🎛 Custom · libx264 · CRF <code>23</code> · medium\n📐 1080p · Full video · 🎞 Re-encode</blockquote>\n<blockquote>🎵 aac 128k · track all\n💬 Subtitles: copy · 📄 Document</blockquote>\n<blockquote>💧 Off · 🖼️ Not set · ✂️ Off\n🛠 Custom override: <code>None</code></blockquote>\n<i>Changes save instantly. Quality presets adjust encoding; named presets also set resolution and delivery.</i>",
+  "text": "⚙️ <b>Encoding settings</b>\n<i>🎛 Custom · changes save instantly</i>\n\n<blockquote><b>Video</b>  <code>libx264</code> · CRF <code>23</code> · <code>medium</code>\n<b>Scale</b>  <code>1080p</code> · Full video · Re-encode\n<b>Audio</b>  <code>aac</code> · <code>128k</code> · track all\n<b>Output</b> Document · Subs: copy\n<b>Extras</b> WM Off · Thumb Not set · Trim Off</blockquote>",
   "rows": [
     [
       {
         "text": "🎬 Video",
-        "callback_data": "set_video"
+        "callback_data": "set_video",
+        "style": "primary"
       },
       {
         "text": "🎵 Audio",
@@ -15,7 +16,8 @@
     [
       {
         "text": "🎛️ Presets",
-        "callback_data": "set_presets"
+        "callback_data": "set_presets",
+        "style": "success"
       },
       {
         "text": "🎚 Quality",
@@ -51,7 +53,8 @@
     [
       {
         "text": "↺ Reset",
-        "callback_data": "reset_confirm"
+        "callback_data": "reset_confirm",
+        "style": "danger"
       },
       {
         "text": "❌ Close",

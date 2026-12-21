@@ -1,45 +1,47 @@
 {
   "surface": "presets_menu",
-  "text": "🎛️ <b>Presets</b>\n\n<blockquote>One tap sets resolution, codec, CRF, audio and delivery. Trim, metadata, watermark, rename and thumbnails stay unchanged.</blockquote>\n<i>4 built-in · 1/12 saved</i>",
+  "text": "🎛️ <b>Presets</b>\n<i>4 built-in · 1/12 saved</i>\n\n<blockquote>One tap sets resolution, codec, CRF, audio &amp; delivery. Watermarks, trim &amp; metadata stay untouched.</blockquote>\n<blockquote>• <b>My Clip</b> — <code>720p · CRF22</code></blockquote>",
   "rows": [
     [
       {
-        "text": "🌐 Web 1080p — 1080p · H.264 CRF23 · 128k",
+        "text": "🌐 Web 1080p · 1080p · H.264 CRF23 · 128k",
         "callback_data": "applypreset_web_1080p"
       }
     ],
     [
       {
-        "text": "📱 Social 720p — 720p · H.264 veryfast CRF24 · 128k",
+        "text": "📱 Social 720p · 720p · H.264 veryfast CRF24 · 128k",
         "callback_data": "applypreset_social_720p"
       }
     ],
     [
       {
-        "text": "📦 Compact 480p — 480p · HEVC slow CRF28 · 96k",
+        "text": "📦 Compact 480p · 480p · HEVC slow CRF28 · 96k",
         "callback_data": "applypreset_compact_480p"
       }
     ],
     [
       {
-        "text": "🪶 Tiny 360p — 360p · H.264 veryfast CRF30 · 96k",
+        "text": "🪶 Tiny 360p · 360p · H.264 veryfast CRF30 · 96k",
         "callback_data": "applypreset_tiny_360p"
       }
     ],
     [
       {
-        "text": "My Clip — 720p · CRF22",
+        "text": "▶️ My Clip",
         "callback_data": "applypreset_u_my_clip"
       },
       {
-        "text": "🗑️ Delete",
-        "callback_data": "preset_del_u_my_clip"
+        "text": "🗑 Delete",
+        "callback_data": "preset_del_u_my_clip",
+        "style": "danger"
       }
     ],
     [
       {
         "text": "💾 Save current as preset",
-        "callback_data": "preset_save"
+        "callback_data": "preset_save",
+        "style": "primary"
       }
     ],
     [

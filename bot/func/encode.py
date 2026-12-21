@@ -1075,10 +1075,9 @@ class FFmpegProcess:
             ),
             extra_lines=extra_lines,
             footer_lines=[
-                f"<blockquote>⚙️ <code>{escape(str(self.codec))}</code> · "
-                f"CRF <code>{escape(str(self.crf))}</code> · "
-                f"{escape(str(self.preset))} · {escape(str(self.resolution))}\n"
-                f"🆔 <code>{self.job_id}</code></blockquote>"
+                f"<i>{escape(str(self.codec))} · CRF {escape(str(self.crf))} · "
+                f"{escape(str(self.preset))} · {escape(str(self.resolution))} · "
+                f"#{self.job_id}</i>"
             ],
         )
 

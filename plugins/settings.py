@@ -179,36 +179,44 @@ def settings_menu_card(settings):
         )
     )
     thumbnail_label = "Set" if thumbnail_ready else "Not set"
-    custom_active = settings.get("active_custom_ffmpeg") or "None"
+    custom_active = settings.get("active_custom_ffmpeg") or ""
+    override_line = (
+        f"\n<b>Override</b> <code>{escape(custom_active)}</code>"
+        if custom_active
+        else ""
+    )
 
     text = (
-        f"{ICONS.settings} <b>Encoding settings</b>\n\n"
-        f"<blockquote>{profile_label} · {escape(video['codec'])} · "
-        f"CRF <code>{escape(video['crf'])}</code> · {escape(video['preset'])}\n"
-        f"📐 {escape(resolutions)} · {escape(sample_label)} · "
-        f"{'⚡ Remux' if video['remux'] else '🎞 Re-encode'}</blockquote>\n"
-        f"<blockquote>{ICONS.audio} {escape(audio['codec'])} {escape(audio['bitrate'])} · "
-        f"track {escape(audio['track'])}\n"
-        f"💬 Subtitles: {escape(video['subtitle_mode'])} · "
-        f"{'📤' if settings['output_as_video'] else ICONS.document} {output_label}</blockquote>\n"
-        f"<blockquote>{ICONS.watermark} {watermark_label} · "
-        f"{ICONS.thumb} {thumbnail_label} · ✂️ {trim_label}\n"
-        f"🛠 Custom override: <code>{escape(custom_active)}</code></blockquote>\n"
-        f"<i>Changes save instantly. Quality presets adjust encoding; named "
-        f"presets also set resolution and delivery.</i>"
+        f"{ICONS.settings} <b>Encoding settings</b>\n"
+        f"<i>{profile_label} · changes save instantly</i>\n\n"
+        f"<blockquote><b>Video</b>  <code>{escape(video['codec'])}</code> · "
+        f"CRF <code>{escape(video['crf'])}</code> · <code>{escape(video['preset'])}</code>\n"
+        f"<b>Scale</b>  <code>{escape(resolutions)}</code> · {escape(sample_label)} · "
+        f"{'Remux' if video['remux'] else 'Re-encode'}\n"
+        f"<b>Audio</b>  <code>{escape(audio['codec'])}</code> · "
+        f"<code>{escape(audio['bitrate'])}</code> · track {escape(audio['track'])}\n"
+        f"<b>Output</b> {output_label} · Subs: {escape(video['subtitle_mode'])}\n"
+        f"<b>Extras</b> WM {watermark_label} · Thumb {thumbnail_label} · Trim {trim_label}"
+        f"{override_line}</blockquote>"
     )
 
     buttons = InlineKeyboardMarkup(
         [
-            [btn(f"{ICONS.video} Video", "set_video"), btn(f"{ICONS.audio} Audio", "set_audio")],
-            [btn(f"{ICONS.profile} Presets", "set_presets"), btn("🎚 Quality", "set_profiles")],
+            [
+                btn(f"{ICONS.video} Video", "set_video", style="primary"),
+                btn(f"{ICONS.audio} Audio", "set_audio"),
+            ],
+            [
+                btn(f"{ICONS.profile} Presets", "set_presets", style="success"),
+                btn("🎚 Quality", "set_profiles"),
+            ],
             [
                 btn(f"{ICONS.watermark} Watermark", "set_watermark"),
                 btn(f"{ICONS.thumb} Thumbnail", "set_thumbnail"),
             ],
             [btn("📦 Output & more", "set_more"), btn(f"{ICONS.metadata} Metadata", "set_meta")],
             [btn("🛠 Advanced", "set_custom")],
-            [btn(f"{ICONS.reset} Reset", "reset_confirm"), close_btn()],
+            [btn(f"{ICONS.reset} Reset", "reset_confirm", style="danger"), close_btn()],
         ]
     )
     return text, buttons
@@ -219,15 +227,19 @@ def presets_menu_card(settings):
     user_presets = settings.get("presets", {}) or {}
     presets = merged_presets(user_presets)
     rows = []
+    saved_lines = []
     for key, preset in presets.items():
-        label = f"{preset['label']} — {preset['description']}"
         if preset["builtin"]:
+            label = f"{preset['label']} · {preset['description']}"
             rows.append([btn(label, f"applypreset_{key}")])
         else:
+            saved_lines.append(
+                f"• <b>{escape(preset['label'])}</b> — <code>{escape(preset['description'])}</code>"
+            )
             rows.append(
                 [
-                    btn(label, f"applypreset_{key}"),
-                    btn("🗑️ Delete", f"preset_del_{key}", style="danger"),
+                    btn(f"▶️ {preset['label']}", f"applypreset_{key}"),
+                    btn("🗑 Delete", f"preset_del_{key}", style="danger"),
                 ]
             )
     can_save = len(user_presets) < MAX_USER_PRESETS
@@ -238,11 +250,17 @@ def presets_menu_card(settings):
     rows.append([back_btn("set_main")])
 
     saved = len(user_presets)
+    saved_block = (
+        "\n<blockquote>" + "\n".join(saved_lines) + "</blockquote>"
+        if saved_lines
+        else ""
+    )
     text = (
-        f"{ICONS.profile} <b>Presets</b>\n\n"
-        "<blockquote>One tap sets resolution, codec, CRF, audio and delivery. "
-        "Trim, metadata, watermark, rename and thumbnails stay unchanged.</blockquote>\n"
-        f"<i>{len(presets) - saved} built-in · {saved}/{MAX_USER_PRESETS} saved</i>"
+        f"{ICONS.profile} <b>Presets</b>\n"
+        f"<i>{len(presets) - saved} built-in · {saved}/{MAX_USER_PRESETS} saved</i>\n\n"
+        "<blockquote>One tap sets resolution, codec, CRF, audio &amp; delivery. "
+        "Watermarks, trim &amp; metadata stay untouched.</blockquote>"
+        f"{saved_block}"
     )
     return text, InlineKeyboardMarkup(rows)
 
