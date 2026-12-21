@@ -235,6 +235,20 @@ async def status_command(client: Client, message: Message):
     await message.reply_text(text, reply_markup=buttons)
 
 
+_CPU_PRIMED = False
+
+
+def _read_cpu_percent() -> float:
+    global _CPU_PRIMED
+    if not _CPU_PRIMED:
+        _CPU_PRIMED = True
+        try:
+            psutil.cpu_percent(interval=None)
+        except Exception:
+            pass
+    return psutil.cpu_percent(interval=None)
+
+
 def _status_card(user_id: int = OWNER_ID, home_button: bool = False):
     is_owner = user_id == OWNER_ID
     jobs = queue_manager.get_all_jobs() if is_owner else queue_manager.get_user_jobs(user_id)
@@ -244,7 +258,7 @@ def _status_card(user_id: int = OWNER_ID, home_button: bool = False):
     running = [j for j in jobs if j.status in ("running", "yielded")]
     pending = len(jobs) - len(running)
 
-    cpu = psutil.cpu_percent(interval=None)
+    cpu = _read_cpu_percent()
     ram = psutil.virtual_memory().percent
     try:
         disk_usage = psutil.disk_usage(DOWNLOAD_DIR)

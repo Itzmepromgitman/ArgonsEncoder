@@ -46,23 +46,28 @@ async def prepare_telegram_thumbnail(
     )
 
     try:
-        from PIL import Image
+        from PIL import Image, ImageOps
     except ImportError:
         Image = None
+        ImageOps = None
 
     def _prepare_with_pillow() -> Optional[str]:
         if Image is None:
             return None
         with Image.open(source) as img:
+            orientation = img.getexif().get(274, 1)
             if (
-                img.format == "JPEG"
+                orientation in (None, 1)
+                and img.format == "JPEG"
                 and img.width == TELEGRAM_THUMB_SIZE
                 and img.height == TELEGRAM_THUMB_SIZE
                 and os.path.getsize(source) < max_bytes
             ):
+                img.load()
                 import shutil
                 shutil.copyfile(source, output)
                 return output
+            img = ImageOps.exif_transpose(img)
             img = img.convert("RGB")
             img.thumbnail((TELEGRAM_THUMB_SIZE, TELEGRAM_THUMB_SIZE), Image.Resampling.LANCZOS)
             canvas = Image.new("RGB", (TELEGRAM_THUMB_SIZE, TELEGRAM_THUMB_SIZE), (0, 0, 0))

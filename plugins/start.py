@@ -32,7 +32,7 @@ Send or forward a supported video. Your saved profile is applied automatically,
 then the result is returned to this chat.
 
 <blockquote>⚡ H.264 · HEVC · VP9 · SVT-AV1 · remux
-🎛 Saved presets with one-tap deep-link sharing
+🎛 Saved presets &amp; built-in deep links
 📋 Persistent queue with pause, resume, and cancel
 💧 Watermarks · thumbnails · trim · metadata</blockquote>
 
@@ -111,7 +111,7 @@ FEATURES_TEXT = f"""{ICONS.features} <b>{BOT_NAME} — Features</b>
 • Failed deliveries survive restart with a 24-hour retry window
 
 <b>🎨 UX</b>
-• One-tap Fast / Balanced / Compact profiles + shareable named presets (<code>?start=preset_…</code>)
+• One-tap Fast / Balanced / Compact profiles + built-in deep links (<code>?start=preset_…</code>) and saved presets
 • Compact progress cards (bar, size, ETA, speed, FPS)
 • Estimated output size &amp; encode time right from download start
 • Friendly errors with a Details button

@@ -447,10 +447,15 @@ def generate_ffmpeg_cmd(
         target_h = res_heights.get(res)
 
         cmd = [FFMPEG_BIN]
+        use_input_to = bool(
+            remux and trim_start > 0 and trim_end > trim_start and sample_seconds <= 0
+        )
         # Input-side seeking jumps straight to the nearest keyframe instead of
         # decoding and discarding every frame from 00:00:00 to trim_start.
         if trim_start > 0:
             cmd.extend(["-ss", str(trim_start)])
+        if use_input_to:
+            cmd.extend(["-to", str(trim_end)])
         if hwaccel_args:
             cmd.extend(hwaccel_args)
         cmd.extend(["-i", input_file])
@@ -556,10 +561,11 @@ def generate_ffmpeg_cmd(
                 else min(duration_limit, sample_seconds)
             )
 
-        if duration_limit is not None:
-            cmd.extend(["-t", str(duration_limit)])
-        elif trim_end > 0:
-            cmd.extend(["-to", str(trim_end)])
+        if not use_input_to:
+            if duration_limit is not None:
+                cmd.extend(["-t", str(duration_limit)])
+            elif trim_end > 0:
+                cmd.extend(["-to", str(trim_end)])
 
         cmd.extend(["-threads", str(FFMPEG_THREADS)])
 

@@ -59,6 +59,7 @@ from bot.func.pyroutils.progress import (
     TimeFormatter,
     clear_cancel,
     humanbytes,
+    is_cancelled,
     progress_for_pyrogram,
 )
 from bot.func.queue_manager import queue_manager
@@ -449,6 +450,12 @@ async def restore_upload_retries(client: Client) -> int:
                 retained = dict(entry)
                 retained["reserved_bytes"] = 0
                 UPLOAD_MANIFEST_ONLY[key] = retained
+                _record_key(
+                    key,
+                    int(retained.get("user_id", 0) or 0),
+                    0,
+                    _context_output_size(retained),
+                )
                 log.error("Expired recovery file could not be removed: %s", key)
             continue
         outputs = [
@@ -478,12 +485,14 @@ async def restore_upload_retries(client: Client) -> int:
                             deletion_ok = False
                 if deletion_ok:
                     UPLOAD_MANIFEST_ONLY.pop(key, None)
+                    _drop_key(key)
                 else:
                     log.error("Could not remove tombstoned manifest-only files: %s", key)
                 continue
             if manifest_state == "unknown":
                 continue
             UPLOAD_MANIFEST_ONLY.pop(key, None)
+            _drop_key(key)
         try:
             entry_user_id = int(entry.get("user_id", 0) or 0)
         except (TypeError, ValueError):
@@ -508,13 +517,16 @@ async def restore_upload_retries(client: Client) -> int:
                 if reserved_existing:
                     await queue_manager.release_disk(reserved_existing)
                 UPLOAD_RETRY.pop(key, None)
+                _drop_key(key)
             if deletion_ok:
                 UPLOAD_MANIFEST_ONLY.pop(key, None)
+                _drop_key(key)
             else:
                 if not existing:
                     retained = dict(entry)
                     retained["reserved_bytes"] = 0
                     UPLOAD_MANIFEST_ONLY[key] = retained
+                    _record_key(key, entry_user_id, 0, _context_output_size(retained))
                 log.error("Could not remove tombstoned recovery files for %s", key)
             continue
         if tombstone_status == "unknown":
@@ -1839,6 +1851,9 @@ async def safe_download_media(
     try:
         await download_manager.acquire()
         acquired = True
+        if is_cancelled(progress_msg):
+            log.info("Download cancelled by user while waiting for slot")
+            return None
         clear_cancel(progress_msg)
         downloaded_path = await client.download_media(
             message,

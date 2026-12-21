@@ -259,41 +259,39 @@ async def screenshot_command(client: Client, message, query=False):
                 out_path,
             ])
             await _run_exec(*cmd)
-            return out_path if os.path.isfile(out_path) else None
+            return (t, out_path) if os.path.isfile(out_path) else None
 
         results = await asyncio.gather(
             *(_extract_frame(i, t) for i, t in enumerate(requested_times)),
             return_exceptions=True,
         )
-        frame_paths = [
-            path for path in results if isinstance(path, str) and path
+        frame_pairs = [
+            item for item in results
+            if isinstance(item, tuple) and len(item) == 2 and item[1]
         ]
-        if not frame_paths:
+        frame_paths = [path for _, path in frame_pairs]
+        if not frame_pairs:
             for item in results:
                 if isinstance(item, Exception):
                     raise item
             raise RuntimeError("FFmpeg produced no frames")
 
         await status_msg.edit(
-            f"📤 <b>Sending {len(frame_paths)} screenshots…</b>\n"
+            f"📤 <b>Sending {len(frame_pairs)} screenshots…</b>\n"
             "<i>High-quality JPEG previews are grouped in the album.</i>"
         )
         media = [
             InputMediaPhoto(
                 path,
-                caption=(
-                    f"⏱ <code>{frame_times[index]:.1f}s</code>"
-                    if index < len(frame_times)
-                    else "⏱ <code>sampled frame</code>"
-                ),
+                caption=f"⏱ <code>{ts:.1f}s</code>",
             )
-            for index, path in enumerate(frame_paths)
+            for ts, path in frame_pairs
         ]
         media[0].caption = (
             "📸 <b>Video screenshots</b>\n"
             f"📁 <code>{escape(file_name)}</code>\n"
             f"⏱ Duration: <code>{duration:.1f}s</code>\n"
-            f"<i>{len(frame_paths)} frames sampled across the timeline</i>"
+            f"<i>{len(frame_pairs)} frames sampled across the timeline</i>"
         )
         if len(media) == 1:
             await message.reply_photo(
@@ -314,9 +312,14 @@ async def screenshot_command(client: Client, message, query=False):
         except Exception:
             pass
     finally:
-        if not frame_paths and "run_id" in locals():
-            frame_paths = glob.glob(str(downloads_dir / f"ss_{run_id}_frame_*.jpg"))
-        cleanup_paths = ([downloaded_path] if downloaded_path else []) + frame_paths
+        discovered_paths = (
+            glob.glob(str(downloads_dir / f"ss_{run_id}_frame_*.jpg"))
+            if "run_id" in locals()
+            else []
+        )
+        cleanup_paths = set(frame_paths) | set(discovered_paths)
+        if downloaded_path:
+            cleanup_paths.add(downloaded_path)
         for path in cleanup_paths:
             try:
                 if path and os.path.isfile(path):

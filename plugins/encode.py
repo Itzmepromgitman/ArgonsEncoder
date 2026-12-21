@@ -278,11 +278,23 @@ async def enhanced_document_handler(client: Client, message: Message):
                     f"{escape(preset_name)} · {escape(', '.join(res_list))}"
                 )
                 if duration > 0:
+                    est_duration = duration
+                    trim_start = float(video_cfg.get("trim_start", 0) or 0)
+                    trim_end = float(video_cfg.get("trim_end", 0) or 0)
+                    sample_seconds = float(video_cfg.get("sample_seconds", 0) or 0)
+                    if trim_end > trim_start > 0:
+                        est_duration = min(est_duration, trim_end - trim_start)
+                    elif trim_end > 0:
+                        est_duration = min(est_duration, trim_end)
+                    elif trim_start > 0 and duration > trim_start:
+                        est_duration = duration - trim_start
+                    if sample_seconds > 0:
+                        est_duration = min(est_duration, sample_seconds)
                     audio_kbps = 0 if str(audio_cfg.get("track", "all")).lower() == "none" else int(
                         str(audio_cfg.get("bitrate", "128k")).rstrip("k") or 128
                     )
                     size_range = estimate_output_bytes(
-                        duration,
+                        est_duration,
                         primary_res,
                         codec_name,
                         crf_val,
@@ -290,7 +302,7 @@ async def enhanced_document_handler(client: Client, message: Message):
                         source_bytes=source_size,
                     )
                     secs_range = estimate_encode_seconds(
-                        duration, primary_res, codec_name, preset_name
+                        est_duration, primary_res, codec_name, preset_name
                     )
                     est_line = format_estimate(size_range, secs_range)
                     if est_line:
