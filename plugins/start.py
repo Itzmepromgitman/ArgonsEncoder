@@ -128,12 +128,16 @@ def _main_menu_buttons() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
             [
-                btn(f"{ICONS.queue} Queue", "cb_queue_hint"),
                 btn(f"{ICONS.settings} Settings", "cb_open_settings", style="primary"),
+                btn(f"{ICONS.queue} Queue", "cb_queue_hint"),
             ],
-            [btn(f"{ICONS.tutorial} Quick guide", "cb_tutorial"), btn(f"{ICONS.status} Status", "cb_status")],
-            [btn(f"{ICONS.help} Help", "cb_help"), btn(f"{ICONS.stats} Stats", "cb_stats")],
-            [btn("⚡ Fast", "cb_profile_fast"), btn("⚖️ Balanced", "cb_profile_balanced"), btn("💾 Compact", "cb_profile_compact")],
+            [
+                btn("⚡ Fast", "cb_profile_fast"),
+                btn("⚖️ Balanced", "cb_profile_balanced"),
+                btn("💾 Compact", "cb_profile_compact"),
+            ],
+            [btn(f"{ICONS.status} Status", "cb_status"), btn(f"{ICONS.stats} Stats", "cb_stats")],
+            [btn(f"{ICONS.tutorial} Quick guide", "cb_tutorial"), btn(f"{ICONS.help} Help", "cb_help")],
             [btn(f"{ICONS.about} About", "cb_about"), close_btn()],
         ]
     )
