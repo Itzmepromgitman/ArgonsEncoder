@@ -34,8 +34,25 @@ This repository is a **Pyrofork/MTProto application**, not a Telegram Bot API HT
 
 > **Developer:** ARGON telegram — [@REACTIVEARGON](https://t.me/ReactiveArgon)
 
+## Screenshots
+
+![Argons Encoder Telegram UI Overview](docs/screenshots/ui_overview.png)
+
+<details>
+<summary><b>View individual screens (6 cards)</b></summary>
+<br>
+
+| `/start` Home | `/settings` Profile | Presets |
+| :---: | :---: | :---: |
+| ![Start Menu](docs/screenshots/01_start_menu.png) | ![Settings Menu](docs/screenshots/02_settings_menu.png) | ![Presets Menu](docs/screenshots/03_presets_menu.png) |
+| **Live Encode Progress** | **Download Transfer** | **`/status` Load Meters** |
+| ![Encode Progress](docs/screenshots/04_encode_progress.png) | ![Transfer Progress](docs/screenshots/05_transfer_progress.png) | ![Status Card](docs/screenshots/06_status_card.png) |
+
+</details>
+
 ## Contents
 
+- [Screenshots](#screenshots)
 - [Features](#features)
 - [Architecture](#architecture)
 - [Requirements](#requirements)
@@ -54,17 +71,17 @@ This repository is a **Pyrofork/MTProto application**, not a Telegram Bot API HT
 
 ### Video encoding
 
-- **Quality profiles:** Fast, Balanced, and Compact presets change encoding quality while retaining trim, resolutions, branding, metadata, and delivery choices.
-- **Codecs:** `libx264`, `libx265`, `libvpx-vp9`, `libaom-av1`, and `mpeg4`; codec-specific flags are selected by the command generator.
+- **Quality profiles & presets:** Fast, Balanced, and Compact profiles (one-tap on `/start`) plus user-saved presets and built-in `?start=preset_<key>` deep links keep trim, branding, metadata, and delivery choices intact.
+- **Codecs:** `libx264`, `libx265`, `libvpx-vp9`, `libaom-av1`, `libsvtav1` (when available in FFmpeg), and `mpeg4`; codec-specific flags are selected by the command generator.
 - **Multiple resolutions:** 1080p, 720p, 480p, and 360p can be selected together. Every generated variant is retained for delivery.
 - **No upscaling:** the scale filter caps output height at the source height.
 - **Audio control:** AAC, AC3, or stream copy; bounded bitrate selection; all tracks, one 1-based track, or no audio.
 - **Subtitle control:** copy subtitle streams or drop them. Streamable MP4 delivery uses `mov_text` for text subtitles.
 - **Sample encodes:** test a bounded number of seconds before committing to a full encode.
-- **Trim and clip:** encode a `start → end` window using the configured duration limits.
+- **Trim and clip:** encode a `start → end` window using fast input-side seeking and accurate remux `-to` bounds.
 - **Remux mode:** copy streams instead of re-encoding when a container change is enough. Scaling, watermarking, CRF, and other re-encode filters are not applied in this mode.
 - **Output delivery:** send as a streamable video or as a document; if streamable video delivery is unavailable, the bot attempts document delivery.
-- **Thumbnails:** normalize a custom thumbnail for Telegram, or generate a frame from the encoded output when no custom thumbnail is available.
+- **Thumbnails:** normalize custom thumbnails with a Pillow fast-path (EXIF-aware) and generate single-pass 320×320 auto-thumbnails when no custom thumbnail is set.
 - **Metadata and naming:** edit global/video/audio/subtitle metadata and use bounded `{original}`, `{res}`, `{codec}`, and `{date}` rename tokens.
 
 ### Queue and delivery
@@ -78,9 +95,9 @@ This repository is a **Pyrofork/MTProto application**, not a Telegram Bot API HT
 
 ### User experience and management
 
-- Progress cards show percentage, output size, ETA, elapsed time, speed, FPS, bitrate, codec, and job ID.
-- User queue and status views are scoped to the requesting user; owner views expose fleet-wide encoding state.
-- `/settings` provides a shared UI for video, audio, watermark, thumbnail, output, metadata, quality presets, and advanced overrides.
+- **Unified progress & receipts:** compact single-line stage chips (`Queue › DL › Encode › Upload › Done`), pre-encode size/time estimates during download, live progress bars (speed, ETA, FPS, bitrate), and a visual completion receipt card with compression bar, exact bytes saved/added, expansion warnings, and quick preset CTAs.
+- **Live `/status` dashboard:** visual progress bars for active jobs plus CPU, RAM, and disk load meters (user-scoped for members, fleet-wide for the owner).
+- **`/settings` & presets:** grouped profile summary card, semantic Bot API 9.4 button styles (feature-detected automatically for older MTProto bindings), and instant-save submenus for video, audio, watermark, thumbnail, output, metadata, and advanced overrides.
 - Maintenance mode rejects new intake while already-running jobs continue.
 - Ban/unban state, an admin list, broadcasts, an admin panel, and owner-only operations are available.
 - Rotating file logs are written under `logs/`; optional Telegram error notifications are disabled by default.
@@ -116,7 +133,7 @@ The Pyrofork dependency is pinned to a repository commit in `requirements.txt`. 
 Startup validates the FFmpeg build before accepting traffic. The configured executable must provide:
 
 - the `drawtext`, `scale`, and `overlay` filters;
-- the `libx264`, `libx265`, `libvpx-vp9`, and `libaom-av1` encoders;
+- the `libx264`, `libx265`, `libvpx-vp9`, and `libaom-av1` encoders (optional: `libsvtav1` when available in your FFmpeg build);
 - `fps_mode` support; and
 - a working `ffprobe` executable.
 
@@ -155,7 +172,7 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-`requirements.txt` includes the pinned Pyrofork Git dependency, Motor, dotenv, aiohttp, psutil, and the non-Windows uvloop dependency. Install Git and the FFmpeg tools separately.
+`requirements.txt` includes the pinned Pyrofork Git dependency, Motor, dotenv, aiohttp, psutil, orjson, Pillow, and the non-Windows uvloop dependency. Install Git and the FFmpeg tools separately.
 
 ### 3. Verify the local toolchain
 
@@ -438,7 +455,10 @@ What the checks cover:
 - `tests/test_ffmpeg_utils.py` covers command generation, no-upscale scaling, stream mapping, subtitles, thumbnails, rename/custom-argument validation, and MP4 settings.
 - `tests/test_queue_job.py` checks primitive-only queue serialization and restoration.
 - `tests/test_settings_utils.py` checks defensive settings normalization and quality-preset behavior.
+- `tests/test_completion_receipt.py`, `tests/test_estimate.py`, `tests/test_presets.py`, `tests/test_progress_card.py`, and `tests/test_ui_snapshots.py` cover the completion receipt card, size/time estimates, presets, progress cards, and golden UI snapshots.
+- `tests/test_auto_fix_review.py` and `tests/test_scheduled_enhance.py` cover the review-fix and scheduled enhancement automation helpers.
 - The remaining tests cover UI/format helpers, listener coordination, FFmpeg process startup contracts, callback contracts, and Mongo value serialization.
+- Regenerate the offline Telegram Dark-mode UI previews anytime with `python3 scripts/render_ui_screenshots.py`.
 
 A production smoke check is still required before exposing a deployment: configure a real Telegram bot and MongoDB in a controlled environment, send a small supported video, and verify the resulting queue/delivery behavior. That operational check is separate from the repository test suite.
 
@@ -510,12 +530,18 @@ ArgonsEncoder/
 │   │   ├── upload_manager.py    # Persistent delivery workers
 │   │   └── pyroutils/           # Progress formatting and callbacks
 │   └── utils/
+│       ├── callback_ui.py       # Callback UI helpers
+│       ├── estimate.py          # Pre-encode size & duration estimates
 │       ├── format.py            # Byte/time formatting
 │       ├── listener.py          # One-prompt-per-user input coordination
+│       ├── presets.py           # Built-in and user-saved presets
+│       ├── progress_card.py     # Unified progress-card skeleton & stage chips
 │       ├── restart.py           # Safe restart/update flow
 │       ├── settings.py          # Defaults, normalization, quality presets
 │       ├── shell.py             # Owner-gated Python execution
 │       └── ui.py                # Shared cards, buttons, and progress bar
+├── docs/
+│   └── screenshots/             # Rendered Telegram Dark-mode UI previews
 ├── plugins/
 │   ├── admin.py                 # Owner/admin operations and broadcast
 │   ├── encode.py                # Private video intake
@@ -524,7 +550,12 @@ ArgonsEncoder/
 │   ├── screenshot.py            # Timeline frame extraction
 │   ├── settings.py              # Interactive settings UI
 │   └── start.py                 # Home/help/features/profile menus
-├── tests/                       # Unit and contract tests
+├── scripts/
+│   ├── auto_fix_review.py       # Automated PR review fixer
+│   ├── render_ui_screenshots.py # Offline Playwright UI screenshot renderer
+│   ├── scheduled_enhance.py     # Scheduled enhancement orchestrator
+│   └── ui_audit.py              # Surface invariant audit
+├── tests/                       # Unit, snapshot, and contract tests
 ├── database.py                  # Motor/MongoDB access and privacy deletion
 ├── update.py                    # Optional pinned upstream updater
 ├── verify_ffmpeg_cmd.py         # FFmpeg command-generator smoke script

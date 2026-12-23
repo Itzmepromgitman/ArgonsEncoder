@@ -23,6 +23,7 @@ from bot.utils.ui import (
     btn,
     close_btn,
     empty_state,
+    progress_bar,
     refresh_btn,
     safe_edit,
     truncate,
@@ -270,22 +271,26 @@ def _status_card(user_id: int = OWNER_ID, home_button: bool = False):
     running_lines = ""
     for job in running[:5]:
         proc = active_encodings.get(job.job_id)
-        pct = f"{proc.stats.percent:.0f}%" if proc else "?"
+        pct_val = proc.stats.percent if proc else None
+        pct = f"{pct_val:.0f}%" if pct_val is not None else "?"
+        bar = f"<code>{progress_bar(pct_val, width=8)}</code> " if pct_val is not None else ""
         name = job.file_name if job.file_name != "Unknown" else job.job_id
         icon = ICONS.pause if job.status == "yielded" else ICONS.encode
         running_lines += (
-            f"{icon} <code>{escape(truncate(name, 28))}</code> · {pct}\n"
+            f"{icon} <code>{escape(truncate(name, 24))}</code>\n"
+            f"   {bar}<b>{pct}</b>\n"
         )
 
     load_block = (
-        f"🖥 CPU <code>{cpu}%</code> · RAM <code>{ram}%</code>\n"
-        f"💾 Disk <code>{disk}%</code> · Free <code>{free_gb:.1f} GB</code>"
+        f"🖥 CPU  <code>{progress_bar(cpu, width=10)}</code> <code>{cpu:.0f}%</code>\n"
+        f"🧠 RAM  <code>{progress_bar(ram, width=10)}</code> <code>{ram:.0f}%</code>\n"
+        f"💾 Disk <code>{progress_bar(disk, width=10)}</code> <code>{disk:.0f}%</code> · {free_gb:.1f} GB free"
     )
 
     text = (
         f"{ICONS.status} <b>{'Fleet' if is_owner else 'Your'} live status</b>\n"
         f"<blockquote>🎬 Encoding: <code>{len(running)}</code> · ⏳ Queued: <code>{pending}</code>\n"
-        f"📤 Uploading: <code>{uploading}</code> · Delivery wait: <code>{delivery_pending}</code>\n"
+        f"📤 Uploading: <code>{uploading}</code> · Wait: <code>{delivery_pending}</code>\n"
         f"⏱ Uptime: <code>{_uptime_text()}</code></blockquote>"
     )
     if running_lines:
@@ -325,7 +330,7 @@ def _jobs_dashboard(jobs, page: int = 0):
     for i, job in enumerate(visible, page * page_size + 1):
         icon = {"running": ICONS.encode, "yielded": ICONS.pause, "pending": "⏳"}.get(job.status, "•")
         lines.append(
-            f"{i}️⃣ {icon} <code>{escape(truncate(job.file_name, 24))}</code> · "
+            f"<b>{i}.</b> {icon} <code>{escape(truncate(job.file_name, 24))}</code> · "
             f"👤 <code>{job.user_id}</code> · ID <code>{job.job_id}</code>"
         )
         row.append(btn(f"{i} ❌", f"qj_{job.job_id}", style="danger"))
@@ -342,7 +347,7 @@ def _jobs_dashboard(jobs, page: int = 0):
         if page + 1 < pages:
             nav.append(btn("Next ➡️", f"jobs_view_page_{page + 1}"))
         buttons.append(nav)
-    buttons.append([refresh_btn("jobs_view")])
+    buttons.append([refresh_btn(f"jobs_view_page_{page}")])
     buttons.append([close_btn()])
 
     body = "\n".join(lines)

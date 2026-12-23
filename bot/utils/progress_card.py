@@ -28,22 +28,35 @@ _DONE = "✅"
 _ACTIVE = "▶️"
 _PENDING = "○"
 _SEP = " › "
+_STAGE_LABELS = {
+    "Queued": "Queue",
+    "Downloading": "DL",
+    "Encoding": "Encode",
+    "Delivering": "Upload",
+    "Done": "Done",
+}
 
 
-def stage_chips(stage: str, stages: Sequence[str] = STAGES) -> str:
-    """Render the pipeline as chips, marking everything before ``stage`` done."""
+def stage_chips(
+    stage: str,
+    stages: Sequence[str] = STAGES,
+    *,
+    all_done: bool = False,
+) -> str:
+    """Render the pipeline as compact single-line chips."""
     positions = list(stages)
     if stage not in positions:
         return ""
     index = positions.index(stage)
     chips = []
     for position, name in enumerate(positions):
-        if position < index:
-            chips.append(f"{_DONE}{name}")
+        label = _STAGE_LABELS.get(name, name)
+        if all_done or position < index:
+            chips.append(f"{_DONE} {label}")
         elif position == index:
-            chips.append(f"{_ACTIVE}{name}")
+            chips.append(f"<b>{_ACTIVE} {label}</b>")
         else:
-            chips.append(f"{_PENDING}{name}")
+            chips.append(f"{_PENDING} {label}")
     return _SEP.join(chips)
 
 

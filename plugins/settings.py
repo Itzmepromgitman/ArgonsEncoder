@@ -179,36 +179,44 @@ def settings_menu_card(settings):
         )
     )
     thumbnail_label = "Set" if thumbnail_ready else "Not set"
-    custom_active = settings.get("active_custom_ffmpeg") or "None"
+    custom_active = settings.get("active_custom_ffmpeg") or ""
+    override_line = (
+        f"\n<b>Override</b> <code>{escape(custom_active)}</code>"
+        if custom_active
+        else ""
+    )
 
     text = (
-        f"{ICONS.settings} <b>Encoding settings</b>\n\n"
-        f"<blockquote>{profile_label} · {escape(video['codec'])} · "
-        f"CRF <code>{escape(video['crf'])}</code> · {escape(video['preset'])}\n"
-        f"📐 {escape(resolutions)} · {escape(sample_label)} · "
-        f"{'⚡ Remux' if video['remux'] else '🎞 Re-encode'}</blockquote>\n"
-        f"<blockquote>{ICONS.audio} {escape(audio['codec'])} {escape(audio['bitrate'])} · "
-        f"track {escape(audio['track'])}\n"
-        f"💬 Subtitles: {escape(video['subtitle_mode'])} · "
-        f"{'📤' if settings['output_as_video'] else ICONS.document} {output_label}</blockquote>\n"
-        f"<blockquote>{ICONS.watermark} {watermark_label} · "
-        f"{ICONS.thumb} {thumbnail_label} · ✂️ {trim_label}\n"
-        f"🛠 Custom override: <code>{escape(custom_active)}</code></blockquote>\n"
-        f"<i>Changes save instantly. Quality presets adjust encoding; named "
-        f"presets also set resolution and delivery.</i>"
+        f"{ICONS.settings} <b>Encoding settings</b>\n"
+        f"<i>{profile_label} · changes save instantly</i>\n\n"
+        f"<blockquote><b>Video</b>  <code>{escape(video['codec'])}</code> · "
+        f"CRF <code>{escape(video['crf'])}</code> · <code>{escape(video['preset'])}</code>\n"
+        f"<b>Scale</b>  <code>{escape(resolutions)}</code> · {escape(sample_label)} · "
+        f"{'Remux' if video['remux'] else 'Re-encode'}\n"
+        f"<b>Audio</b>  <code>{escape(audio['codec'])}</code> · "
+        f"<code>{escape(audio['bitrate'])}</code> · track {escape(audio['track'])}\n"
+        f"<b>Output</b> {output_label} · Subs: {escape(video['subtitle_mode'])}\n"
+        f"<b>Extras</b> WM {watermark_label} · Thumb {thumbnail_label} · Trim {trim_label}"
+        f"{override_line}</blockquote>"
     )
 
     buttons = InlineKeyboardMarkup(
         [
-            [btn(f"{ICONS.video} Video", "set_video"), btn(f"{ICONS.audio} Audio", "set_audio")],
-            [btn(f"{ICONS.profile} Presets", "set_presets"), btn("🎚 Quality", "set_profiles")],
+            [
+                btn(f"{ICONS.video} Video", "set_video", style="primary"),
+                btn(f"{ICONS.audio} Audio", "set_audio"),
+            ],
+            [
+                btn(f"{ICONS.profile} Presets", "set_presets", style="success"),
+                btn("🎚 Quality", "set_profiles"),
+            ],
             [
                 btn(f"{ICONS.watermark} Watermark", "set_watermark"),
                 btn(f"{ICONS.thumb} Thumbnail", "set_thumbnail"),
             ],
             [btn("📦 Output & more", "set_more"), btn(f"{ICONS.metadata} Metadata", "set_meta")],
             [btn("🛠 Advanced", "set_custom")],
-            [btn(f"{ICONS.reset} Reset", "reset_confirm"), close_btn()],
+            [btn(f"{ICONS.reset} Reset", "reset_confirm", style="danger"), close_btn()],
         ]
     )
     return text, buttons
@@ -219,15 +227,19 @@ def presets_menu_card(settings):
     user_presets = settings.get("presets", {}) or {}
     presets = merged_presets(user_presets)
     rows = []
+    saved_lines = []
     for key, preset in presets.items():
-        label = f"{preset['label']} — {preset['description']}"
         if preset["builtin"]:
+            label = f"{preset['label']} · {preset['description']}"
             rows.append([btn(label, f"applypreset_{key}")])
         else:
+            saved_lines.append(
+                f"• <b>{escape(preset['label'])}</b> — <code>{escape(preset['description'])}</code>"
+            )
             rows.append(
                 [
-                    btn(label, f"applypreset_{key}"),
-                    btn("🗑️ Delete", f"preset_del_{key}", style="danger"),
+                    btn(f"▶️ {preset['label']}", f"applypreset_{key}"),
+                    btn("🗑 Delete", f"preset_del_{key}", style="danger"),
                 ]
             )
     can_save = len(user_presets) < MAX_USER_PRESETS
@@ -238,11 +250,17 @@ def presets_menu_card(settings):
     rows.append([back_btn("set_main")])
 
     saved = len(user_presets)
+    saved_block = (
+        "\n<blockquote>" + "\n".join(saved_lines) + "</blockquote>"
+        if saved_lines
+        else ""
+    )
     text = (
-        f"{ICONS.profile} <b>Presets</b>\n\n"
-        "<blockquote>One tap sets resolution, codec, CRF, audio and delivery. "
-        "Trim, metadata, watermark, rename and thumbnails stay unchanged.</blockquote>\n"
-        f"<i>{len(presets) - saved} built-in · {saved}/{MAX_USER_PRESETS} saved</i>"
+        f"{ICONS.profile} <b>Presets</b>\n"
+        f"<i>{len(presets) - saved} built-in · {saved}/{MAX_USER_PRESETS} saved</i>\n\n"
+        "<blockquote>One tap sets resolution, codec, CRF, audio &amp; delivery. "
+        "Watermarks, trim &amp; metadata stay untouched.</blockquote>"
+        f"{saved_block}"
     )
     return text, InlineKeyboardMarkup(rows)
 
@@ -513,25 +531,32 @@ async def settings_callback(client, callback_query: CallbackQuery):
         sample = int(video["sample_seconds"])
         remux = bool(video["remux"])
         subtitle_mode = video["subtitle_mode"]
-        resolution_count = len(video["resolution"])
+        res_list = video["resolution"] if isinstance(video["resolution"], list) else [video["resolution"]]
+        resolution_count = len(res_list)
 
         text = (
-            f"{ICONS.video} <b>Video settings</b>\n\n"
-            f"<blockquote>{escape(video['codec'])} · CRF <code>{escape(video['crf'])}</code> · "
-            f"{escape(video['preset'])}\n"
-            f"{resolution_count} output resolution(s) · "
-            f"{'⚡ Remux' if remux else '🎞 Re-encode'}</blockquote>"
+            f"{ICONS.video} <b>Video settings</b>\n"
+            f"<i>{'⚡ Stream-copy remux active (filters skipped)' if remux else 'Changes save instantly.'}</i>\n\n"
+            f"<blockquote><b>Codec</b>  <code>{escape(video['codec'])}</code> · "
+            f"CRF <code>{escape(video['crf'])}</code> · <code>{escape(video['preset'])}</code>\n"
+            f"<b>Scale</b>  <code>{escape(', '.join(res_list))}</code> ({resolution_count}/4)\n"
+            f"<b>Mode</b>   {'⚡ Remux' if remux else '🎞 Re-encode'} · "
+            f"{f'⏱ {sample}s sample' if sample else 'Full video'} · Subs: {escape(subtitle_mode)}</blockquote>"
         )
         buttons = InlineKeyboardMarkup(
             [
-                [btn(f"Codec: {video['codec']} ▸", "edit_video_codec")],
+                [btn(f"Codec: {video['codec']} ▸", "edit_video_codec", style="primary")],
                 [
                     btn(f"CRF: {video['crf']} ▸", "edit_video_crf"),
                     btn(f"Preset: {video['preset']} ▸", "edit_video_preset"),
                 ],
-                [btn(f"📐 Resolutions ({resolution_count}) ▸", "edit_video_res")],
+                [btn(f"📐 Resolutions ({resolution_count}/4) ▸", "edit_video_res")],
                 [
-                    btn("⚡ Remux" if remux else "🎞 Re-encode", "toggle_video_remux"),
+                    btn(
+                        "⚡ Remux: On" if remux else "🎞 Re-encode",
+                        "toggle_video_remux",
+                        style="success" if remux else None,
+                    ),
                     btn(f"⏱ Sample: {sample}s" if sample else "⏱ Full", "edit_video_sample"),
                 ],
                 [btn(f"💬 Subtitles: {subtitle_mode}", "toggle_video_subs")],
@@ -542,17 +567,27 @@ async def settings_callback(client, callback_query: CallbackQuery):
 
     elif data == "set_audio":
         audio_settings = settings["audio"]
+        track = str(audio_settings["track"])
+        a_codec = str(audio_settings["codec"])
+        if track == "none":
+            note = "Audio track will be stripped from output."
+        elif a_codec == "copy":
+            note = "Original audio stream will be copied untouched."
+        else:
+            note = "Changes save instantly."
         text = (
-            f"{ICONS.audio} <b>Audio settings</b>\n\n"
-            f"<blockquote>{escape(audio_settings['codec'])} · "
-            f"{escape(audio_settings['bitrate'])} · track {escape(audio_settings['track'])}</blockquote>"
+            f"{ICONS.audio} <b>Audio settings</b>\n"
+            f"<i>{note}</i>\n\n"
+            f"<blockquote><b>Codec</b>   <code>{escape(a_codec)}</code>\n"
+            f"<b>Bitrate</b> <code>{escape(audio_settings['bitrate'])}</code>\n"
+            f"<b>Track</b>   <code>{escape(track)}</code></blockquote>"
         )
         buttons = InlineKeyboardMarkup(
             [
-                [btn(f"Bitrate: {audio_settings['bitrate']} ▸", "edit_audio_bitrate")],
+                [btn(f"Bitrate: {audio_settings['bitrate']} ▸", "edit_audio_bitrate", style="primary")],
                 [
-                    btn(f"Codec: {audio_settings['codec']} ▸", "edit_audio_codec"),
-                    btn(f"Track: {audio_settings['track']} ▸", "edit_audio_track"),
+                    btn(f"Codec: {a_codec} ▸", "edit_audio_codec"),
+                    btn(f"Track: {track} ▸", "edit_audio_track"),
                 ],
                 [back_btn("set_main")],
             ]
@@ -801,20 +836,21 @@ async def edit_callback(client, callback_query: CallbackQuery):
         all_res = ["1080p", "720p", "480p", "360p"]
         buttons = [
             [
-                btn(state_label(res, res in current_res, "✅"), f"toggle_res_{res}"),
                 btn(
                     state_label(res, res in current_res, "✅"),
-                    f"toggle_res_{all_res[index + 1]}",
-                ),
+                    f"toggle_res_{res}",
+                    style="success" if res in current_res else None,
+                )
+                for res in all_res[i : i + 2]
             ]
-            for index, res in enumerate(all_res[::2])
+            for i in range(0, len(all_res), 2)
         ]
         buttons.append([back_btn("set_video")])
 
         await safe_edit(
             message,
             f"{ICONS.video} <b>Output resolutions</b>\n"
-            f"<blockquote>{' · '.join(current_res)} selected. "
+            f"<blockquote><code>{' · '.join(current_res)}</code> ({len(current_res)}/{len(all_res)} selected)\n"
             "Every enabled variant will be delivered.</blockquote>",
             InlineKeyboardMarkup(buttons),
         )
@@ -826,7 +862,7 @@ async def edit_callback(client, callback_query: CallbackQuery):
         + "</code></blockquote>\n<i>Type a value below, or press Cancel.</i>",
         "edit_video_crf": "<b>🎬 New CRF (0–51)</b>\n<blockquote>Lower = better quality, bigger file.\nDefault: <code>23</code></blockquote>\n<i>Type a value below, or press Cancel.</i>",
         "edit_video_preset": "<b>🎬 New preset</b>\n<blockquote><code>ultrafast</code> … <code>veryslow</code></blockquote>\n<i>Type a value below, or press Cancel.</i>",
-        "edit_audio_bitrate": "<b>🎵 New audio bitrate</b>\n<blockquote>Range: <code>32k</code>–<code>512k</code><br>Examples: <code>128k</code> · <code>192k</code> · <code>320k</code></blockquote>\n<i>Type a value below, or press Cancel.</i>",
+        "edit_audio_bitrate": "<b>🎵 New audio bitrate</b>\n<blockquote>Range: <code>32k</code>–<code>512k</code>\nExamples: <code>128k</code> · <code>192k</code> · <code>320k</code></blockquote>\n<i>Type a value below, or press Cancel.</i>",
         "edit_audio_codec": "<b>🎵 New audio codec</b>\n<blockquote>Valid options:\n<code>"
         + "</code>, <code>".join(sorted(VALID_AUDIO_CODECS))
         + "</code></blockquote>\n<i>Type a value below, or press Cancel.</i>",
@@ -1327,7 +1363,7 @@ async def watermark_callback(client, callback_query: CallbackQuery):
                 else "🤖 Default"
             )
             text += (
-                f"📝 <b>Text Settings:</b>\n"
+                f"\n\n📝 <b>Text Settings:</b>\n"
                 f"<blockquote>• <b>Content:</b> <code>{escape(str(wm['text']))}</code>\n"
                 f"• <b>Size:</b> {wm['font_size']}\n"
                 f"• <b>Border Opacity:</b> {wm['border_opacity']}\n"
@@ -1339,51 +1375,55 @@ async def watermark_callback(client, callback_query: CallbackQuery):
                 if wm.get("image_path") and os.path.isfile(str(wm.get("image_path")))
                 else "❌ Not set"
             )
-            text += f"🖼 <b>Image Settings:</b>\n<blockquote>• <b>File:</b> {has_img}\n• <b>Scale:</b> {wm.get('scale', '0.1')}</blockquote>"
+            text += f"\n\n🖼 <b>Image Settings:</b>\n<blockquote>• <b>File:</b> {has_img}\n• <b>Scale:</b> {wm.get('scale', '0.1')}</blockquote>"
 
         # Toggle Button
         toggle_text = "🔴 Disable" if wm['enabled'] else "🟢 Enable"
-        toggle_btn = InlineKeyboardButton(toggle_text, callback_data="wm_toggle_enable")
+        toggle_btn = btn(
+            toggle_text,
+            "wm_toggle_enable",
+            style="danger" if wm['enabled'] else "success",
+        )
 
         buttons = [
             [
                 toggle_btn,
-                InlineKeyboardButton(f"Type: {wm['type'].upper()}", callback_data="wm_select_type"),
+                btn(f"Type: {wm['type'].upper()}", "wm_select_type"),
             ],
             [
-                InlineKeyboardButton(f"Pos: {wm['position'].title()}", callback_data="wm_select_pos"),
-                InlineKeyboardButton(f"Opacity: {wm['opacity']}", callback_data="wm_edit_opacity"),
+                btn(f"Pos: {wm['position'].title()}", "wm_select_pos"),
+                btn(f"Opacity: {wm['opacity']}", "wm_edit_opacity"),
             ],
             [
-                InlineKeyboardButton(f"Timing: {wm['timing_mode'].title()}", callback_data="wm_toggle_timing"),
-                InlineKeyboardButton("📏 Margins", callback_data="wm_select_margins"),
+                btn(f"Timing: {wm['timing_mode'].title()}", "wm_toggle_timing"),
+                btn("📏 Margins", "wm_select_margins"),
             ],
         ]
 
         # Dynamic Buttons based on Type
         if wm['type'] == 'text':
             buttons.append([
-                InlineKeyboardButton("✏️ Text", callback_data="wm_edit_text"),
-                InlineKeyboardButton("📏 Size", callback_data="wm_edit_size"),
-                InlineKeyboardButton("🔲 Border", callback_data="wm_edit_border_opacity"),
+                btn("✏️ Text", "wm_edit_text"),
+                btn("📏 Size", "wm_edit_size"),
+                btn("🔲 Border", "wm_edit_border_opacity"),
             ])
-            buttons.append([InlineKeyboardButton("🔤 Custom Font", callback_data="wm_upload_font")])
+            buttons.append([btn("🔤 Custom Font", "wm_upload_font")])
         elif wm['type'] == 'image':
             buttons.append([
-                InlineKeyboardButton("📤 Upload Image", callback_data="wm_upload_img"),
-                InlineKeyboardButton("📐 Scale", callback_data="wm_edit_scale"),
+                btn("📤 Upload Image", "wm_upload_img"),
+                btn("📐 Scale", "wm_edit_scale"),
             ])
 
         # Timing Config
         if wm['timing_mode'] != 'always':
             buttons.append([
-                InlineKeyboardButton("⏱ Config Timing", callback_data="wm_config_timing"),
-                InlineKeyboardButton("❓ Tutorial", callback_data="wm_timing_tutorial")
+                btn("⏱ Config Timing", "wm_config_timing"),
+                btn("❓ Tutorial", "wm_timing_tutorial"),
             ])
 
         buttons.append([
-            InlineKeyboardButton("👁 Preview", callback_data="wm_preview"),
-            InlineKeyboardButton("🔙 Back", callback_data="set_main")
+            btn("👁 Preview", "wm_preview", style="primary"),
+            back_btn("set_main"),
         ])
 
         await _edit_panel(message, text, InlineKeyboardMarkup(buttons))

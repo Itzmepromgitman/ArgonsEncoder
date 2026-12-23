@@ -27,17 +27,14 @@ BOT_START_TIME = time.time()
 START_IMG = "https://i.ibb.co/RGJnsfC6/monkey-d-luffy-red-3840x2160-24473.png"
 
 START_TEXT = f"""{ICONS.encode} <b>{BOT_NAME}</b>
+<i>Fast video encoding right in Telegram.</i>
 
-Send or forward a supported video. Your saved profile is applied automatically,
-then the result is returned to this chat.
-
-<blockquote>⚡ H.264 · HEVC · VP9 · SVT-AV1 · remux
-🎛 Saved presets &amp; built-in deep links
-📋 Persistent queue with pause, resume, and cancel
+<blockquote>⚡ H.264 · HEVC · VP9 · SVT-AV1 · Remux
+🎛 One-tap profiles &amp; saved presets
+📋 Persistent queue with pause, resume &amp; cancel
 💧 Watermarks · thumbnails · trim · metadata</blockquote>
 
-{ICONS.settings} Change the profile with <code>/settings</code>
-{ICONS.queue} Track work with <code>/queue</code>
+<b>Send or forward any video to start.</b>
 """
 
 HELP_TEXT = f"""{ICONS.help} <b>How to use {BOT_NAME}</b>
@@ -128,12 +125,16 @@ def _main_menu_buttons() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
             [
-                btn(f"{ICONS.queue} Queue", "cb_queue_hint"),
                 btn(f"{ICONS.settings} Settings", "cb_open_settings", style="primary"),
+                btn(f"{ICONS.queue} Queue", "cb_queue_hint"),
             ],
-            [btn(f"{ICONS.tutorial} Quick guide", "cb_tutorial"), btn(f"{ICONS.status} Status", "cb_status")],
-            [btn(f"{ICONS.help} Help", "cb_help"), btn(f"{ICONS.stats} Stats", "cb_stats")],
-            [btn("⚡ Fast", "cb_profile_fast"), btn("⚖️ Balanced", "cb_profile_balanced"), btn("💾 Compact", "cb_profile_compact")],
+            [
+                btn("⚡ Fast", "cb_profile_fast"),
+                btn("⚖️ Balanced", "cb_profile_balanced"),
+                btn("💾 Compact", "cb_profile_compact"),
+            ],
+            [btn(f"{ICONS.status} Status", "cb_status"), btn(f"{ICONS.stats} Stats", "cb_stats")],
+            [btn(f"{ICONS.tutorial} Quick guide", "cb_tutorial"), btn(f"{ICONS.help} Help", "cb_help")],
             [btn(f"{ICONS.about} About", "cb_about"), close_btn()],
         ]
     )

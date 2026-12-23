@@ -4,18 +4,18 @@ from bot.utils.ui import progress_bar
 
 def test_stage_chips_marks_progress_and_pending():
     chips = progress_card.stage_chips("Encoding")
-    assert "✅Queued" in chips
-    assert "✅Downloading" in chips
-    assert "▶️Encoding" in chips
+    assert "✅ Queue" in chips
+    assert "✅ DL" in chips
+    assert "<b>▶️ Encode</b>" in chips
     assert chips.count("○") == 2
-    assert "▶️" not in chips.replace("▶️Encoding", "")
+    assert "▶️" not in chips.replace("<b>▶️ Encode</b>", "")
 
 
 def test_stage_chips_first_and_last_stage():
-    assert progress_card.stage_chips("Queued").startswith("▶️Queued")
+    assert progress_card.stage_chips("Queued").startswith("<b>▶️ Queue</b>")
     done = progress_card.stage_chips("Done")
     assert "○" not in done
-    assert done.endswith("▶️Done")
+    assert done.endswith("<b>▶️ Done</b>")
 
 
 def test_stage_chips_unknown_stage_is_empty():
@@ -70,7 +70,7 @@ def test_card_assembles_skeleton_in_order():
     )
     lines = text.splitlines()
     assert lines[0] == "<b>🎬 Encoding</b> · Step 1/2"
-    assert lines[1].startswith("✅Queued")
+    assert lines[1].startswith("✅ Queue")
     assert lines[2] == "📁 <code>clip.mp4</code>"
     assert lines[3].startswith("<blockquote><code>")
     assert "🎞 30.0 fps · 📊 1234kb/s" in text
