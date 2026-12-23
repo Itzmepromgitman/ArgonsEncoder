@@ -463,15 +463,16 @@ class QueueManager:
             log.error(f"Could not verify privacy state for queue intake: {exc}")
             return None
         # Telegram file IDs survive renames and are the strongest duplicate
-        # signal. Fall back to the display name for legacy restored jobs.
-        if source_id or file_name != "Unknown":
-            for job in self._jobs.values():
-                if job.user_id != user_id or job.status not in (
-                    "pending",
-                    "running",
-                    "yielded",
-                ):
-                    continue
+        active_count = 0
+        user_active_count = 0
+        check_dup = bool(source_id or file_name != "Unknown")
+        for job in self._jobs.values():
+            is_active = job.status in ("pending", "running", "yielded")
+            if is_active:
+                active_count += 1
+            if job.user_id == user_id and (is_active or job.cleanup_pending):
+                user_active_count += 1
+            if check_dup and job.user_id == user_id and is_active:
                 duplicate = bool(source_id and job.source_id == source_id)
                 if not source_id and not job.source_id and job.file_name == file_name:
                     duplicate = True
@@ -481,12 +482,12 @@ class QueueManager:
                     )
                     return None
 
-        if len(self.get_all_jobs()) >= MAX_QUEUE_LENGTH:
+        if active_count >= MAX_QUEUE_LENGTH:
             log.warning("Global queue limit reached")
             return None
 
         # Per-user cap
-        if len(self.get_user_jobs(user_id)) >= MAX_JOBS_PER_USER:
+        if user_active_count >= MAX_JOBS_PER_USER:
             log.warning(
                 f"User {user_id} hit the job limit ({MAX_JOBS_PER_USER})"
             )

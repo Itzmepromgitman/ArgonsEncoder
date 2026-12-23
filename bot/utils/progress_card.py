@@ -37,7 +37,12 @@ _STAGE_LABELS = {
 }
 
 
-def stage_chips(stage: str, stages: Sequence[str] = STAGES) -> str:
+def stage_chips(
+    stage: str,
+    stages: Sequence[str] = STAGES,
+    *,
+    all_done: bool = False,
+) -> str:
     """Render the pipeline as compact single-line chips."""
     positions = list(stages)
     if stage not in positions:
@@ -46,7 +51,7 @@ def stage_chips(stage: str, stages: Sequence[str] = STAGES) -> str:
     chips = []
     for position, name in enumerate(positions):
         label = _STAGE_LABELS.get(name, name)
-        if position < index:
+        if all_done or position < index:
             chips.append(f"{_DONE} {label}")
         elif position == index:
             chips.append(f"<b>{_ACTIVE} {label}</b>")

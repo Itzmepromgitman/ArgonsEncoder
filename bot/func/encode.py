@@ -54,7 +54,11 @@ from bot.config import (
 )
 from bot.func.download_manager import download_manager
 from bot.func.ffmpeg_utils import generate_ffmpeg_cmd
-from bot.func.media import prepare_telegram_thumbnail
+from bot.func.media import (
+    TELEGRAM_THUMB_MAX_BYTES,
+    TELEGRAM_THUMB_SIZE,
+    prepare_telegram_thumbnail,
+)
 from bot.func.pyroutils.progress import (
     TimeFormatter,
     clear_cancel,
@@ -72,7 +76,7 @@ from bot.utils.estimate import (
     format_estimate,
 )
 from bot.utils.settings import normalize_settings
-from bot.utils.ui import ICONS, btn
+from bot.utils.ui import ICONS, btn, progress_bar, truncate
 from database import get_user_settings, inc_stats
 
 log = LOGGER(__name__)
@@ -1365,6 +1369,7 @@ async def _handle_job_completion(
                     display_name=process.file_name,
                     delivery_settings=process.delivery_settings,
                     reserved_bytes=reserved_bytes,
+                    duration=float(getattr(process, "total_duration", 0.0) or 0.0),
                 )
 
             await upload_manager.add_upload_job(
@@ -2132,7 +2137,14 @@ async def generate_auto_thumbnail(
             "-frames:v",
             "1",
             "-vf",
-            "scale=320:-2",
+            (
+                f"scale={TELEGRAM_THUMB_SIZE}:{TELEGRAM_THUMB_SIZE}:"
+                "force_original_aspect_ratio=decrease,"
+                f"pad={TELEGRAM_THUMB_SIZE}:{TELEGRAM_THUMB_SIZE}:"
+                "(ow-iw)/2:(oh-ih)/2:color=black"
+            ),
+            "-pix_fmt",
+            "yuvj420p",
             "-q:v",
             "4",
             thumb_path,
@@ -2185,47 +2197,95 @@ def render_caption(
     variant_count: int = 1,
     variant_index: int = 1,
 ) -> str:
-    comp = 1.0
-    if file_size > 0 and original_size > 0:
-        comp = original_size / file_size
-    saved_pct = 0.0
-    if original_size > 0 and file_size < original_size:
-        saved_pct = (1 - file_size / original_size) * 100
-
-    sample_note = "\n⚠️ <i>SAMPLE encode — first seconds only</i>\n" if sample else ""
+    safe_name = escape(truncate(file_name, 80))
+    stage_line = progress_card.stage_chips("Done", all_done=True)
     variant_note = (
-        f"\n🎛 Variant <code>{variant_index}/{variant_count}</code>"
+        f" · Variant <code>{variant_index}/{variant_count}</code>"
         if variant_count > 1
         else ""
     )
+    sample_note = "\n⚠️ <i>SAMPLE encode — first seconds only</i>\n" if sample else ""
+
+    speed_raw = str(getattr(stats, "speed", "") or "").strip()
+    speed_part = (
+        f" · ⚡ <code>{escape(speed_raw)}</code>"
+        if speed_raw and speed_raw not in {"0x", "0.0x", "N/A", "?"}
+        else ""
+    )
+
+    if original_size > 0 and file_size > 0 and file_size < original_size:
+        delta = original_size - file_size
+        ratio_pct = (file_size / original_size) * 100
+        saved_pct = 100.0 - ratio_pct
+        comp = original_size / file_size
+        stats_block = (
+            f"<code>{progress_bar(ratio_pct, width=14)}</code> <b>{ratio_pct:.0f}%</b> of original\n"
+            f"📥 <code>{humanbytes(original_size)}</code> → 📤 <code>{humanbytes(file_size)}</code>\n"
+            f"🗜 Saved <code>{humanbytes(delta)}</code> (<code>−{saved_pct:.1f}%</code>) · <code>{comp:.2f}×</code>\n"
+            f"⏱ Time: <code>{stats.elapsed}</code>{speed_part}"
+        )
+    elif original_size > 0 and file_size > original_size:
+        added = file_size - original_size
+        grown_pct = ((file_size / original_size) - 1.0) * 100
+        stats_block = (
+            f"📥 <code>{humanbytes(original_size)}</code> → 📤 <code>{humanbytes(file_size)}</code>\n"
+            f"⚠️ Larger than source by <code>+{humanbytes(added)}</code> (<code>+{grown_pct:.1f}%</code>)\n"
+            f"⏱ Time: <code>{stats.elapsed}</code>{speed_part}\n"
+            f"<i>Tip: try Compact 480p or a higher CRF for smaller output.</i>"
+        )
+    else:
+        stats_block = (
+            f"📤 Encoded: <code>{humanbytes(file_size)}</code>\n"
+            f"⏱ Time: <code>{stats.elapsed}</code>{speed_part}"
+        )
 
     return (
-        f"✅ <b>Encode completed</b>{variant_note}\n\n"
-        f"<blockquote>📁 <code>{escape(file_name)}</code>\n"
-        f"⚙️ {escape(str(codec))} · {escape(str(resolution))} · CRF {escape(str(crf))} · {escape(str(preset))}</blockquote>\n\n"
-        f"<blockquote>📊 <b>Stats</b>\n"
-        f"📥 Original: <code>{humanbytes(original_size)}</code>\n"
-        f"📤 Encoded: <code>{humanbytes(file_size)}</code>\n"
-        f"🗜 Compression: <code>{comp:.2f}×</code>"
-        + (f" · saved <code>{saved_pct:.1f}%</code>" if saved_pct > 0 else "")
-        + f"\n⏱ Time: <code>{stats.elapsed}</code></blockquote>\n"
+        f"✅ <b>Encode completed</b>{variant_note}\n"
+        f"{stage_line}\n"
+        f"<blockquote>📁 <code>{safe_name}</code>\n"
+        f"⚙️ {escape(str(codec))} · {escape(str(resolution))} · CRF {escape(str(crf))} · {escape(str(preset))}</blockquote>\n"
+        f"<blockquote>{stats_block}</blockquote>\n"
         f"{sample_note}"
         f"🤖 Encoded by @{bot_username}"
     )
 
 
-def _completion_buttons(bot_username: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        [
-            [
-                btn("⚙️ Settings", "cb_open_settings", style="primary"),
-                btn("📋 Queue", url=f"https://t.me/{bot_username}?start=queue"),
-            ],
-            [
-                btn("✨ Features", "cb_features"),
-            ],
+def _completion_buttons(
+    bot_username: str,
+    *,
+    larger_than_source: bool = False,
+) -> InlineKeyboardMarkup:
+    if larger_than_source and bot_username:
+        top_row = [
+            btn(
+                "📦 Try Compact 480p",
+                url=f"https://t.me/{bot_username}?start=preset_compact_480p",
+                style="primary",
+            ),
+            btn("⚙️ Settings", "cb_open_settings"),
         ]
-    )
+        second_row = [
+            btn("🌐 Web 1080p", url=f"https://t.me/{bot_username}?start=preset_web_1080p"),
+            btn("📋 Queue", url=f"https://t.me/{bot_username}?start=queue"),
+        ]
+    elif bot_username:
+        top_row = [
+            btn("⚙️ Settings", "cb_open_settings", style="primary"),
+            btn("📋 Queue", url=f"https://t.me/{bot_username}?start=queue"),
+        ]
+        second_row = [
+            btn("🌐 Web 1080p", url=f"https://t.me/{bot_username}?start=preset_web_1080p"),
+            btn("📦 Compact 480p", url=f"https://t.me/{bot_username}?start=preset_compact_480p"),
+        ]
+    else:
+        top_row = [btn("⚙️ Settings", "cb_open_settings", style="primary")]
+        second_row = []
+
+    rows = [top_row]
+    if second_row:
+        rows.append(second_row)
+    rows.append([btn("✨ Features", "cb_features")])
+    return InlineKeyboardMarkup(rows)
 
 
 async def _upload_video(
@@ -2246,6 +2306,7 @@ async def _upload_video(
     delivery_settings: Optional[Dict[str, Any]] = None,
     created_at: Optional[float] = None,
     reserved_bytes: int = 0,
+    duration: float = 0.0,
 ):
     """Upload one or every enabled resolution, retaining only failed outputs."""
     upload_msg = None
@@ -2364,31 +2425,43 @@ async def _upload_video(
                     current_thumb = shared_generated_thumb
                 else:
                     generated_thumb = await generate_auto_thumbnail(
-                        current_path, user_id
+                        current_path, user_id, duration=duration
                     )
                     if generated_thumb:
-                        normalized_generated = await prepare_telegram_thumbnail(
-                            generated_thumb,
-                            destination=os.path.join(
-                                THUMB_DIR,
-                                f"auto_delivery_{user_id}_{uuid.uuid4().hex[:8]}.jpg",
-                            ),
-                        )
                         try:
-                            os.remove(generated_thumb)
+                            thumb_ok = os.path.getsize(generated_thumb) < TELEGRAM_THUMB_MAX_BYTES
                         except OSError:
-                            pass
-                        if normalized_generated:
-                            shared_generated_thumb = normalized_generated
-                            thumb_cleanup_paths.append(normalized_generated)
-                            current_thumb = normalized_generated
+                            thumb_ok = False
+                        if thumb_ok:
+                            shared_generated_thumb = generated_thumb
+                            thumb_cleanup_paths.append(generated_thumb)
+                            current_thumb = generated_thumb
+                        else:
+                            normalized_generated = await prepare_telegram_thumbnail(
+                                generated_thumb,
+                                destination=os.path.join(
+                                    THUMB_DIR,
+                                    f"auto_delivery_{user_id}_{uuid.uuid4().hex[:8]}.jpg",
+                                ),
+                            )
+                            try:
+                                os.remove(generated_thumb)
+                            except OSError:
+                                pass
+                            if normalized_generated:
+                                shared_generated_thumb = normalized_generated
+                                thumb_cleanup_paths.append(normalized_generated)
+                                current_thumb = normalized_generated
 
             send_kwargs = {
                 "chat_id": user_id,
                 "caption": caption,
                 "thumb": current_thumb,
                 "file_name": file_name,
-                "reply_markup": _completion_buttons(bot_username),
+                "reply_markup": _completion_buttons(
+                    bot_username,
+                    larger_than_source=(original_size > 0 and file_size > original_size),
+                ),
                 "protect_content": True,
             }
             sent_message = None

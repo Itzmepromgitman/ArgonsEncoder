@@ -330,7 +330,7 @@ def _jobs_dashboard(jobs, page: int = 0):
     for i, job in enumerate(visible, page * page_size + 1):
         icon = {"running": ICONS.encode, "yielded": ICONS.pause, "pending": "⏳"}.get(job.status, "•")
         lines.append(
-            f"{i}️⃣ {icon} <code>{escape(truncate(job.file_name, 24))}</code> · "
+            f"<b>{i}.</b> {icon} <code>{escape(truncate(job.file_name, 24))}</code> · "
             f"👤 <code>{job.user_id}</code> · ID <code>{job.job_id}</code>"
         )
         row.append(btn(f"{i} ❌", f"qj_{job.job_id}", style="danger"))
@@ -347,7 +347,7 @@ def _jobs_dashboard(jobs, page: int = 0):
         if page + 1 < pages:
             nav.append(btn("Next ➡️", f"jobs_view_page_{page + 1}"))
         buttons.append(nav)
-    buttons.append([refresh_btn("jobs_view")])
+    buttons.append([refresh_btn(f"jobs_view_page_{page}")])
     buttons.append([close_btn()])
 
     body = "\n".join(lines)
